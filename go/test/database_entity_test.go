@@ -63,9 +63,20 @@ func TestDatabaseEntity(t *testing.T) {
 				return
 			}
 		}
+		if setup.live && os.Getenv("VOXGIG_GETONLY_GUARD") == "TRUE" {
+			t.Log("LIVE STEP {\"id\":\"database.create.0\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs POST /databases\"}")
+			t.Log("LIVE STEP {\"id\":\"database.update.1\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs PATCH /databases/{id}\"}")
+			t.Log("LIVE STEP {\"id\":\"database.load.2\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: reads a record only database.create.0 gives\"}")
+			t.Skip("Live coverage incomplete: database.create.0 excluded (GET-only live run: needs POST /databases); database.update.1 excluded (GET-only live run: needs PATCH /databases/{id}); database.load.2 excluded (GET-only live run: reads a record only database.create.0 gives)")
+			return
+		}
+
 		client := setup.client
 		_ = client
 
+		if setup.live {
+			livePace()
+		}
 		// CREATE
 		databaseRef01Ent := client.Database(nil)
 		databaseRef01Data := core.ToMapAny(vs.GetProp(
@@ -83,6 +94,9 @@ func TestDatabaseEntity(t *testing.T) {
 			t.Fatal("expected created entity to have an id")
 		}
 
+		if setup.live {
+			livePace()
+		}
 		// UPDATE
 		databaseRef01DataUp0Up := map[string]any{
 			"id": databaseRef01Data["id"],
@@ -100,13 +114,16 @@ func TestDatabaseEntity(t *testing.T) {
 		if databaseRef01ResdataUp0 == nil {
 			t.Fatal("expected update result to be a map")
 		}
-		if databaseRef01ResdataUp0["id"] != databaseRef01DataUp0Up["id"] {
+		if !liveSameId(databaseRef01ResdataUp0["id"], databaseRef01DataUp0Up["id"]) {
 			t.Fatal("expected update result id to match")
 		}
 		if databaseRef01ResdataUp0[databaseRef01MarkdefUp0Name] != databaseRef01MarkdefUp0Value {
 			t.Fatalf("expected %s to be updated, got %v", databaseRef01MarkdefUp0Name, databaseRef01ResdataUp0[databaseRef01MarkdefUp0Name])
 		}
 
+		if setup.live {
+			livePace()
+		}
 		// LOAD
 		databaseRef01MatchDt0 := map[string]any{
 			"id": databaseRef01Data["id"],
@@ -119,7 +136,7 @@ func TestDatabaseEntity(t *testing.T) {
 		if databaseRef01DataDt0LoadResult == nil {
 			t.Fatal("expected load result to be a map")
 		}
-		if databaseRef01DataDt0LoadResult["id"] != databaseRef01Data["id"] {
+		if !liveSameId(databaseRef01DataDt0LoadResult["id"], databaseRef01Data["id"]) {
 			t.Fatal("expected load result id to match")
 		}
 
@@ -196,7 +213,7 @@ func databaseBasicSetup(extra map[string]any) *entityTestSetup {
 			},
 			extraOpts,
 		})
-		client = sdk.NewNotionSDK(core.ToMapAny(mergedOpts))
+		client = newClient(core.ToMapAny(mergedOpts))
 	}
 
 	live := env["NOTION_TEST_LIVE"] == "TRUE"

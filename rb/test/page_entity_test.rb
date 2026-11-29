@@ -5,7 +5,7 @@ require "json"
 require_relative "../Notion_sdk"
 require_relative "runner"
 
-class PageEntityTest < Minitest::Test
+class Notion::PageEntityTest < Minitest::Test
   # main.kit.test.live.strict is true (the default is true): a live
   # request that fails, or a live test missing an input it needs,
   # fails the test.
@@ -41,8 +41,16 @@ class PageEntityTest < Minitest::Test
         return
       end
     end
+    if setup[:live] && ENV["VOXGIG_GETONLY_GUARD"] == "TRUE"
+      puts "LIVE STEP {\"id\":\"page.create.0\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs POST /pages\"}"
+      puts "LIVE STEP {\"id\":\"page.update.1\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs PATCH /pages/{id}\"}"
+      puts "LIVE STEP {\"id\":\"page.load.2\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: reads a record only page.create.0 gives\"}"
+      skip("Live coverage incomplete: page.create.0 excluded (GET-only live run: needs POST /pages); page.update.1 excluded (GET-only live run: needs PATCH /pages/{id}); page.load.2 excluded (GET-only live run: reads a record only page.create.0 gives)")
+    end
+
     client = setup[:client]
 
+    Runner.live_pace if setup[:live]
     # CREATE
     page_ref01_ent = client.Page(nil)
     page_ref01_data = Helpers.to_map(Vs.getprop(
@@ -53,6 +61,7 @@ class PageEntityTest < Minitest::Test
     assert !page_ref01_data.nil?
     assert !page_ref01_data["id"].nil?
 
+    Runner.live_pace if setup[:live]
     # UPDATE
     page_ref01_data_up0_up = {
       "id" => page_ref01_data["id"],
@@ -65,9 +74,10 @@ class PageEntityTest < Minitest::Test
     page_ref01_resdata_up0_result = page_ref01_ent.update(page_ref01_data_up0_up, nil)
     page_ref01_resdata_up0 = Helpers.to_map(page_ref01_resdata_up0_result.respond_to?(:data_get) ? page_ref01_resdata_up0_result.data_get : page_ref01_resdata_up0_result)
     assert !page_ref01_resdata_up0.nil?
-    assert_equal page_ref01_resdata_up0["id"], page_ref01_data_up0_up["id"]
+    assert Runner.live_same_id(page_ref01_resdata_up0["id"], page_ref01_data_up0_up["id"])
     assert_equal page_ref01_resdata_up0[page_ref01_markdef_up0_name], page_ref01_markdef_up0_value
 
+    Runner.live_pace if setup[:live]
     # LOAD
     page_ref01_match_dt0 = {
       "id" => page_ref01_data["id"],
@@ -75,7 +85,7 @@ class PageEntityTest < Minitest::Test
     page_ref01_data_dt0_loaded = page_ref01_ent.load(page_ref01_match_dt0, nil)
     page_ref01_data_dt0_load_result = Helpers.to_map(page_ref01_data_dt0_loaded.respond_to?(:data_get) ? page_ref01_data_dt0_loaded.data_get : page_ref01_data_dt0_loaded)
     assert !page_ref01_data_dt0_load_result.nil?
-    assert_equal page_ref01_data_dt0_load_result["id"], page_ref01_data["id"]
+    assert Runner.live_same_id(page_ref01_data_dt0_load_result["id"], page_ref01_data["id"])
 
   end
 end

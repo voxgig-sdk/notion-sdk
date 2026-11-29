@@ -20,10 +20,31 @@ export LUA_PATH="path/to/lua/?.lua;path/to/lua/?/init.lua;;"
 ```
 
 
+### On Windows
+
+The Makefile's `clean` and `publish` recipes run Unix shell commands: on Windows, run
+them from Git Bash or WSL. Its other recipes call the toolchain
+directly and run from any shell, and each one names the command it runs.
+
+## Set up with a coding agent
+
+To add this SDK to a project with a coding agent, paste this prompt into
+the agent in that project:
+
+```text
+Add the Notion Pages and Databases API SDK for Lua to this project.
+Install it from the release tag at https://github.com/voxgig-sdk/notion-sdk/tags. Its test client is `sdk.test()`.
+Write one test that builds the test client, which answers from an
+in-memory mock with no network or credentials, calls one entity
+operation and checks the result. Entity operations return the entity,
+not plain data. Run the test until it passes.
+Then show me how to build the live client with my API key.
+```
+
+
 ## Tutorial: your first API call
 
-This tutorial walks through creating a client, listing entities, and
-loading a specific record.
+This tutorial walks through creating a client and loading a specific record.
 
 ### 1. Create a client
 
@@ -35,7 +56,7 @@ local client = sdk.new({
 })
 ```
 
-### 3. Load a database
+### 2. Load a database
 
 `load` returns the entity; `data_get()` reads its record.
 
@@ -46,15 +67,15 @@ local rec = database:data_get()
 print(rec["id"])
 ```
 
-### 4. Create, update, and remove
+### 3. Create and update
 
 ```lua
 -- Create
-local created, err = client:Database():create({ created_time = "example_created_time", last_edited_time = "example_last_edited_time" })
+local created, err = client:Database():create({ parent = {}, properties = {}, title = {} })
 if err then error(err) end
 
 -- Update
-client:Database():update({ id = created:data_get()["id"], created_time = "example_created_time", last_edited_time = "example_last_edited_time" })
+client:Database():update({ id = created:data_get()["id"], properties = {}, title = {} })
 
 ```
 
@@ -74,8 +95,7 @@ names and stores, never values):
 ```json
 { "station": 1,
   "profiles": { "default": {
-    "sdk": { "notion": {
-      "package": "voxgig-sdk-notion-sdk" } } } } }
+    "sdk": { "notion": { } } } } }
 ```
 
 Then get the client where you need it:
@@ -85,13 +105,10 @@ Then get the client where you need it:
 2. `client = station.sdk('notion')` — built on first ask and cached,
    so the same name returns the same client.
 
-Loading this package is the whole bootstrap: it registers its own
-factory (constructor plus embedded config) with the station library at
-module init, so `station.sdk()` needs no SDK import in application
-code. That is what the `package` key above is for — it names the module
-for station to load, since nothing else in this example would execute
-it. An application that imports this SDK for its types anyway can drop
-the key: that import is itself the bootstrap.
+Loading this package does not register it with the station
+library, so register the factory once at startup —
+`Station.provide('notion', ...)`, one line — and every other line of
+configuration stays in `station.json`.
 
 A second instance of the same API is one more key — `"notion$test"`
 beside `"notion"` — and `station.sdk('notion$test')` returns it.
@@ -145,7 +162,7 @@ if err then error(err) end
 
 ```lua
 local result, err = client:direct({
-  path = "/api/resource/{id}",
+  path = "/databases/{id}",
   method = "GET",
   params = { id = "example_id" },
 })
@@ -161,7 +178,7 @@ For endpoints not covered by entity methods:
 
 ```lua
 local result, err = client:direct({
-  path = "/api/resource/{id}",
+  path = "/databases/{id}",
   method = "GET",
   params = { id = "example" },
 })
@@ -177,8 +194,8 @@ end
 
 ```lua
 local fetchdef, err = client:prepare({
-  path = "/api/resource/{id}",
-  method = "DELETE",
+  path = "/databases/{id}",
+  method = "GET",
   params = { id = "example" },
 })
 if err then error(err) end
@@ -198,6 +215,18 @@ local client = sdk.test()
 local result, err = client:Database():load({ id = "test01" })
 -- result is the entity; data_get() reads its mock record; err is set on failure
 ```
+
+### Verify the server over HTTPS
+
+An `https://` request goes through LuaSocket and LuaSec, and the SDK checks
+the server itself before any of the request is sent: its certificate against
+the system's trust store, and its name against the host (an address against
+the certificate's addresses). Nothing turns that off. `SSL_CERT_FILE` or
+`SSL_CERT_DIR` names the trust store, as for OpenSSL; with neither set and no
+system store found, an `https://` request fails rather than going unverified.
+`NOTION_CA_BUNDLE` names a PEM file of roots added to the store,
+for a local service with its own certificate authority or a self-signed
+certificate. A different policy is a custom fetch function, described next.
 
 ### Use a custom fetch function
 
@@ -232,6 +261,10 @@ NOTION_TEST_LIVE=TRUE
 NOTION_APIKEY=<your-key>
 ```
 
+Each entity's tests also read `NOTION_TEST_<ENTITY>_ENTID`, with the
+entity's name in capitals: a JSON object of the ids of existing records, for
+the tests that do not create their own.
+
 Then run:
 
 ```bash
@@ -256,9 +289,11 @@ Creates a new SDK client.
 | `base` | `string` | Base URL of the API server. |
 | `prefix` | `string` | URL path prefix prepended to all requests. |
 | `suffix` | `string` | URL path suffix appended to all requests. |
+| `headers` | `table` | Headers sent with every request. |
 | `feature` | `table` | Feature activation flags. |
-| `extend` | `table` | Additional Feature instances to load. |
-| `system` | `table` | System overrides (e.g. custom `fetch` function). |
+| `extend` | `table` | Additional feature instances to load. |
+| `system` | `table` | System overrides, such as a custom fetch function. |
+| `tls` | `table` | Trust for the transport's TLS: `fingerprint`, the server certificate's SHA-256, bare or colon-paired, or `ca`, a PEM trusted as the authority. Verification stays on. |
 
 ### test
 
@@ -327,9 +362,9 @@ Only `direct()` returns a response envelope — a `table` with `ok`,
 | `properties` |  |
 | `title` |  |
 
-Operations: Create, Load, Update.
+Operations: load, create, update.
 
-API path: `/databases`
+API path: `/databases/{id}`
 
 #### Page
 
@@ -343,9 +378,9 @@ API path: `/databases`
 | `parent` |  |
 | `properties` |  |
 
-Operations: Create, Load, Update.
+Operations: load, create, update.
 
-API path: `/pages`
+API path: `/pages/{id}`
 
 
 
@@ -360,8 +395,8 @@ Create an instance: `local database = client:Database(nil)`
 
 | Method | Description |
 | --- | --- |
-| `create(data)` | Create a new entity with the given data. |
 | `load(match)` | Load a single entity by match criteria. |
+| `create(data)` | Create a new entity with the given data. |
 | `update(data)` | Update an existing entity. |
 
 #### Fields
@@ -386,6 +421,9 @@ local database, err = client:Database():load({ id = "database_id" })
 
 ```lua
 local database, err = client:Database():create({
+  parent = {}, -- table
+  properties = {}, -- table
+  title = {}, -- table
 })
 ```
 
@@ -398,8 +436,8 @@ Create an instance: `local page = client:Page(nil)`
 
 | Method | Description |
 | --- | --- |
-| `create(data)` | Create a new entity with the given data. |
 | `load(match)` | Load a single entity by match criteria. |
+| `create(data)` | Create a new entity with the given data. |
 | `update(data)` | Update an existing entity. |
 
 #### Fields
@@ -424,17 +462,18 @@ local page, err = client:Page():load({ id = "page_id" })
 
 ```lua
 local page, err = client:Page():create({
+  parent = {}, -- table
+  properties = {}, -- table
 })
 ```
 
 ## Features
 
-This SDK ships 9 optional features. Each is **inactive until you
-switch it on**, so an SDK you have not configured behaves exactly as if none of
-them existed — no retries, no cache, no logging, no measurable overhead.
+This SDK ships 9 optional features.
+Each is **inactive until you switch it on**, so an SDK you have not
+configured behaves exactly as if none of them existed, with no measurable overhead.
 
-Activate a feature by name in the client options, alongside the options shown
-above:
+Activate a feature by name in the `feature` client option:
 
 | Feature | What it does |
 |---|---|
@@ -463,6 +502,11 @@ Debug capture.
 | `max` | `100` |
 | `redact` | `['authorization', 'cookie', 'set-cookie', 'api-key', 'apikey', 'x-api-key', 'idempotency-key']` |
 
+| Option | Type |
+|---|---|
+| `now` | function |
+| `onEntry` | function |
+
 Set `feature.debug.active` to enable it, then override any of the options above.
 
 ### idempotency
@@ -476,6 +520,10 @@ Idempotency.
 | `methods` | `['POST', 'PUT', 'PATCH', 'DELETE']` |
 | `ops` | `['create', 'update', 'remove']` |
 
+| Option | Type |
+|---|---|
+| `keygen` | function |
+
 Set `feature.idempotency.active` to enable it, then override any of the options above.
 
 ### metrics
@@ -485,6 +533,11 @@ Metrics.
 | Option | Default |
 |---|---|
 | `active` | `false` |
+
+| Option | Type |
+|---|---|
+| `now` | function |
+| `sink` | function |
 
 Set `feature.metrics.active` to enable it, then override any of the options above.
 
@@ -499,8 +552,14 @@ Paging.
 | `cursorParam` | `'cursor'` |
 | `firstVar` | `'first'` |
 | `limitParam` | `'limit'` |
+| `next` | `'auto'` |
 | `pageParam` | `'page'` |
 | `startPage` | `1` |
+
+| Option | Type |
+|---|---|
+| `limit` | number |
+| `ops` | list |
 
 Set `feature.paging.active` to enable it, then override any of the options above.
 
@@ -511,8 +570,13 @@ Rate limiting.
 | Option | Default |
 |---|---|
 | `active` | `false` |
-| `burst` | `5` |
 | `rate` | `5` |
+
+| Option | Type |
+|---|---|
+| `burst` | number |
+| `now` | function |
+| `sleep` | function |
 
 Set `feature.ratelimit.active` to enable it, then override any of the options above.
 
@@ -532,6 +596,11 @@ Retry.
 | `minDelay` | `50` |
 | `retries` | `2` |
 | `statuses` | `[408, 425, 429, 500, 502, 503, 504]` |
+
+| Option | Type |
+|---|---|
+| `jitter` | boolean |
+| `sleep` | function |
 
 Set `feature.retry.active` to enable it, then override any of the options above.
 
@@ -568,6 +637,11 @@ Test transport.
 |---|---|
 | `active` | `false` |
 
+| Option | Type |
+|---|---|
+| `entity` | map |
+| `net` | map |
+
 Set `feature.test.active` to enable it, then override any of the options above.
 
 ### timeout
@@ -578,6 +652,12 @@ Timeout.
 |---|---|
 | `active` | `false` |
 | `ms` | `30000` |
+
+| Option | Type |
+|---|---|
+| `clearTimer` | function |
+| `now` | function |
+| `setTimer` | function |
 
 Set `feature.timeout.active` to enable it, then override any of the options above.
 
@@ -601,16 +681,12 @@ feature hook before executing:
 PrePoint → PreSpec → PreRequest → PreResponse → PreResult → PreDone
 ```
 
-- **PrePoint**: Resolves which API endpoint to call based on the
-  operation name and entity configuration.
-- **PreSpec**: Builds the HTTP spec — URL, method, headers, body —
-  from the resolved point and the caller's parameters.
-- **PreRequest**: Sends the HTTP request. Features can intercept here
-  to replace the transport (as TestFeature does with mocks).
+- **PrePoint**: Resolves which API endpoint to call based on the operation name and entity configuration.
+- **PreSpec**: Builds the HTTP spec — URL, method, headers, body — from the resolved point and the caller's parameters.
+- **PreRequest**: Sends the HTTP request. Features can intercept here to replace the transport.
 - **PreResponse**: Parses the raw HTTP response.
 - **PreResult**: Extracts the business data from the parsed response.
-- **PreDone**: Final stage before returning to the caller. Entity
-  state (match, data) is updated here.
+- **PreDone**: Final stage before returning to the caller. Entity state (match, data) is updated here.
 
 If any stage errors, the pipeline short-circuits and the error surfaces
 to the caller — see [Error handling](#error-handling) for how that looks
@@ -641,8 +717,10 @@ were added, so later features can override earlier ones.
 
 The Lua SDK uses plain Lua tables throughout rather than typed
 objects. This mirrors the dynamic nature of the API and keeps the
-SDK flexible — no code generation is needed when the API schema
-changes.
+SDK flexible: code that works with the tables needs no regeneration
+when the API schema changes. The typed models in
+`notion_types.lua` follow the schema only when the SDK is
+regenerated.
 
 Use `helpers.to_map()` to safely validate that a value is a table.
 
@@ -656,7 +734,7 @@ lua/
 ├── features.lua             -- Feature factory
 ├── core/                    -- Core types and context
 ├── entity/                  -- Entity implementations
-├── feature/                 -- Built-in features (Base, Test, Log)
+├── feature/                 -- Feature implementations
 ├── utility/                 -- Utility functions and struct library
 └── test/                    -- Test suites
 ```
@@ -684,7 +762,8 @@ but no stored state.
 ### Direct vs entity access
 
 The entity interface handles URL construction, parameter placement,
-and response parsing automatically. Use it for standard CRUD operations.
+and response parsing automatically. Use it for the operations each
+entity declares.
 
 `direct()` gives full control over the HTTP request. Use it for
 non-standard endpoints, bulk operations, or any path not modelled as

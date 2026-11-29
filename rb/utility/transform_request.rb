@@ -19,9 +19,9 @@ module NotionUtilities
 
   def self.field_arg?(ctx, name)
     ["header", "cookie", "query"].any? do |kind|
-      defs = ctx.point ? VoxgigStruct.getpath(ctx.point, "args.#{kind}") : nil
+      defs = ctx.point ? NotionStruct.getpath(ctx.point, "args.#{kind}") : nil
       defs.is_a?(Array) && defs.any? do |ad|
-        VoxgigStruct.getprop(ad, "name") == name && true == VoxgigStruct.getprop(ad, "field")
+        NotionStruct.getprop(ad, "name") == name && true == NotionStruct.getprop(ad, "field")
       end
     end
   end
@@ -36,10 +36,10 @@ module NotionUtilities
     point = ctx.point
     spec.step = "reqform" if spec
     data = NotionUtilities.omit_keys(ctx.reqdata, NotionUtilities.routed_arg_names(ctx))
-    transform = NotionHelpers.to_map(VoxgigStruct.getprop(point, "transform"))
+    transform = NotionHelpers.to_map(NotionStruct.getprop(point, "transform"))
     return NotionUtilities.strip_action(data) unless transform
-    reqform = VoxgigStruct.getprop(transform, "req")
+    reqform = NotionStruct.getprop(transform, "req")
     return NotionUtilities.strip_action(data) unless reqform
-    NotionUtilities.strip_action(VoxgigStruct.transform({ "reqdata" => data }, reqform))
+    NotionUtilities.strip_action(NotionStruct.transform({ "reqdata" => data }, reqform))
   }
 end

@@ -2,11 +2,11 @@
 
 [MCP](https://modelcontextprotocol.io) server exposing the Notion SDK as
 1 agent tool, `notion_load`, built on the
-[official Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk) and the
-sibling Go SDK at `../go`. Runs over **stdio** (default, for spawnable installs)
+[official Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk) and
+the sibling Go SDK at `../go`. Runs over **stdio** (default, for spawnable installs)
 or **streamable HTTP** (one shared server for several agents).
 
-The server only reads. Create, update, patch and remove become tools too when the
+The server only reads. Create and update become tools too when the
 SDK's own model sets `main: kit: target: 'go-mcp': tool: write: true`; they are off by default, as an agent calling
 them changes the API's data.
 
@@ -17,7 +17,7 @@ them changes the API's data.
 make build
 
 # 2. Provide credentials via the environment
-export NOTION_APIKEY=sk_live_xxx
+export NOTION_APIKEY=apikey_xxx
 
 # 3a. Install into Claude Code over stdio (most common)
 claude mcp add --scope user notion \
@@ -49,7 +49,7 @@ Tool-call arguments (what an agent sends):
 2. **Set your API key:**
 
    ```sh
-   export NOTION_APIKEY=sk_live_xxx
+   export NOTION_APIKEY=apikey_xxx
    ```
 
 3. **Install it into Claude Code** (stdio transport):
@@ -70,7 +70,7 @@ Tool-call arguments (what an agent sends):
 Configuration is read from the environment — nothing is written to disk:
 
 ```sh
-export NOTION_APIKEY=sk_live_xxx            # API key
+export NOTION_APIKEY=apikey_xxx             # API key
 export NOTION_BASE=https://api.example.com  # optional: override the API base URL
 ```
 
@@ -88,7 +88,7 @@ default) spawns a fresh process per client.
 
 ### Call the `notion_load` tool
 
-Args: `entity` (required), `query` (required: match map naming the record, such as {"id":1}).
+Args: `entity` (required), `query` (required: match map naming the record, such as {"id":"example_id"}).
 Returns the record as JSON:
 
 ```jsonc
@@ -110,6 +110,17 @@ make build       # native binary for this machine
 make build-all   # linux/darwin/windows x amd64/arm64, under dist/<os>-<arch>/
 ```
 
+### Install with go install
+
+Once this module's release tag is on its repository, Go builds and installs the
+binary without a clone:
+
+```sh
+go install github.com/voxgig-sdk/notion-sdk/go-mcp@latest   # -> $(go env GOPATH)/bin/go-mcp
+```
+
+The binary takes the module's last path element as its name, `go-mcp`.
+
 ## Reference
 
 ### Tools
@@ -117,6 +128,10 @@ make build-all   # linux/darwin/windows x amd64/arm64, under dist/<os>-<arch>/
 | Tool | Args | Returns | MCP hints |
 |------|------|---------|-----------|
 | `notion_load` | `entity`, `query` (required map) | The record as JSON | read-only |
+
+A list tool returns an object, `{ "items": [...] }`, as MCP requires a tool's
+`structuredContent` to be a JSON object; every other tool returns the record
+itself. The same JSON is the result's text content.
 
 On error, a tool returns an MCP error result (`isError: true`) whose text is the
 failure message (e.g. unknown entity, or an API error).
@@ -178,7 +193,16 @@ curl -sN -X POST http://localhost:18080 \
 one tool per operation the SDK's entities have. Each dispatches on the
 `entity` argument to the matching entity in the sibling Go SDK at `../go`,
 calls its operation, unwraps the `Entity` wrappers to plain data, and returns
-it as pretty-printed JSON.
+it as pretty-printed JSON, a list under `items`.
+
+### How the SDK is resolved
+
+`go.mod` requires `github.com/voxgig-sdk/notion-sdk/go` at `v0.0.1`, the SDK's own release
+tag, with no `replace`, so `go install` and the Go module proxy can resolve it.
+`make build` first writes a `go.work`, which git ignores, that replaces the SDK
+with the sibling Go SDK at `../go`, so a local build reads the SDK
+checkout instead of the release. The release tag of this module is cut
+only once the SDK's own `v0.0.1` tag is on the repository.
 
 ### Why two transports
 

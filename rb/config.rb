@@ -42,7 +42,7 @@ module NotionConfig
             "now" => "`$FUNCTION`",
             "onEntry" => "`$FUNCTION`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "none",
         },
         "idempotency" => {
@@ -64,7 +64,7 @@ module NotionConfig
           "optspec" => {
             "keygen" => "`$FUNCTION`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "none",
         },
         "metrics" => {
@@ -73,8 +73,9 @@ module NotionConfig
           },
           "optspec" => {
             "now" => "`$FUNCTION`",
+            "sink" => "`$FUNCTION`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "none",
         },
         "paging" => {
@@ -84,6 +85,7 @@ module NotionConfig
             "cursorParam" => "cursor",
             "firstVar" => "first",
             "limitParam" => "limit",
+            "next" => "auto",
             "pageParam" => "page",
             "startPage" => 1,
           },
@@ -91,20 +93,20 @@ module NotionConfig
             "limit" => "`$NUMBER`",
             "ops" => "`$LIST`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "none",
         },
         "ratelimit" => {
           "options" => {
             "active" => false,
-            "burst" => 5,
             "rate" => 5,
           },
           "optspec" => {
+            "burst" => "`$NUMBER`",
             "now" => "`$FUNCTION`",
             "sleep" => "`$FUNCTION`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "wrap",
         },
         "retry" => {
@@ -128,7 +130,7 @@ module NotionConfig
             "jitter" => "`$BOOLEAN`",
             "sleep" => "`$FUNCTION`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "wrap",
         },
         "station" => {
@@ -143,7 +145,7 @@ module NotionConfig
             "url" => "",
           },
           "optspec" => {},
-          "strict" => false,
+          "strict" => true,
           "transport" => "wrap",
         },
         "test" => {
@@ -154,7 +156,7 @@ module NotionConfig
             "entity" => "`$MAP`",
             "net" => "`$MAP`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "base",
         },
         "timeout" => {
@@ -167,7 +169,7 @@ module NotionConfig
             "now" => "`$FUNCTION`",
             "setTimer" => "`$FUNCTION`",
           },
-          "strict" => false,
+          "strict" => true,
           "transport" => "wrap",
         },
       },

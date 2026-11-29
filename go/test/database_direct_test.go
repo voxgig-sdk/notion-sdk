@@ -30,6 +30,11 @@ func TestDatabaseDirect(t *testing.T) {
 			t.Skip(_reason)
 			return
 		}
+		if setup.live && os.Getenv("VOXGIG_GETONLY_GUARD") == "TRUE" && setup.idmap["database01"] == nil {
+			t.Log("LIVE STEP {\"id\":\"direct-load-database\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs database01, which only POST /databases gives\"}")
+			t.Skip("Live coverage incomplete: direct-load-database excluded (GET-only live run: needs database01, which only POST /databases gives)")
+			return
+		}
 		if setup.live {
 			for _, _liveKey := range []string{"database01"} {
 				if v := setup.idmap[_liveKey]; v == nil {
@@ -37,6 +42,9 @@ func TestDatabaseDirect(t *testing.T) {
 					return
 				}
 			}
+		}
+		if setup.live {
+			livePace()
 		}
 		client := setup.client
 
@@ -137,7 +145,7 @@ func databaseDirectSetup(mockres any) *databaseDirectSetupResult {
 		} {
 			mergedOpts[k] = v
 		}
-		client := sdk.NewNotionSDK(mergedOpts)
+		client := newClient(mergedOpts)
 
 		idmap := map[string]any{}
 		if entidRaw, ok := env["NOTION_TEST_DATABASE_ENTID"]; ok {
@@ -166,7 +174,7 @@ func databaseDirectSetup(mockres any) *databaseDirectSetupResult {
 		}, nil
 	}
 
-	client := sdk.NewNotionSDK(map[string]any{
+	client := newClient(map[string]any{
 		"base": "http://localhost:8080",
 		"system": map[string]any{
 			"fetch": (func(string, map[string]any) (map[string]any, error))(mockFetch),

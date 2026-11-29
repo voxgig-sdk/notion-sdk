@@ -1,6 +1,6 @@
-# Notion Golang SDK Reference
+# Notion Go SDK Reference
 
-Complete API reference for the Notion Golang SDK.
+Complete API reference for the Notion Go SDK.
 
 
 ## NotionSDK
@@ -8,7 +8,7 @@ Complete API reference for the Notion Golang SDK.
 ### Constructor
 
 ```go
-func NewNotionSDK(options map[string]any) *NotionSDK
+func NewNotionSDK(options map[string]any) (*NotionSDK, error)
 ```
 
 Create a new SDK client instance.
@@ -19,12 +19,14 @@ Create a new SDK client instance.
 | --- | --- | --- |
 | `options` | `map[string]any` | SDK configuration options. |
 | `options["apikey"]` | `string` | API key for authentication. |
-| `options["base"]` | `string` | Base URL for API requests. |
-| `options["prefix"]` | `string` | URL prefix appended after base. |
-| `options["suffix"]` | `string` | URL suffix appended after path. |
-| `options["headers"]` | `map[string]any` | Custom headers for all requests. |
-| `options["feature"]` | `map[string]any` | Feature configuration. |
-| `options["system"]` | `map[string]any` | System overrides (e.g. custom fetch). |
+| `options["base"]` | `string` | Base URL of the API server. |
+| `options["prefix"]` | `string` | URL path prefix prepended to all requests. |
+| `options["suffix"]` | `string` | URL path suffix appended to all requests. |
+| `options["headers"]` | `map[string]any` | Headers sent with every request. |
+| `options["feature"]` | `map[string]any` | Feature activation flags. |
+| `options["extend"]` | `[]any` | Additional feature instances to load. |
+| `options["system"]` | `map[string]any` | System overrides, such as a custom fetch function. |
+| `options["tls"]` | `map[string]any` | Trust for the transport's TLS: `fingerprint`, the server certificate's SHA-256, bare or colon-paired, or `ca`, a PEM trusted as the authority. Verification stays on. |
 
 
 ### Static Methods
@@ -48,11 +50,11 @@ client := sdk.TestSDK(testopts, sdkopts)
 
 ### Instance Methods
 
-#### `Database(data map[string]any) NotionEntity`
+#### `Database(data map[string]any) NotionEntityBase`
 
 Create a new `Database` entity instance. Pass `nil` for no initial data.
 
-#### `Page(data map[string]any) NotionEntity`
+#### `Page(data map[string]any) NotionEntityBase`
 
 Create a new `Page` entity instance. Pass `nil` for no initial data.
 
@@ -143,6 +145,9 @@ Create a new entity with the given data. Returns the created entity; `err` is no
 
 ```go
 result, err := client.Database(nil).Create(map[string]any{
+    "parent": map[string]any{},
+    "properties": map[string]any{},
+    "title": []any{},
 }, nil)
 if err != nil {
     panic(err)
@@ -248,6 +253,8 @@ Create a new entity with the given data. Returns the created entity; `err` is no
 
 ```go
 result, err := client.Page(nil).Create(map[string]any{
+    "parent": map[string]any{},
+    "properties": map[string]any{},
 }, nil)
 if err != nil {
     panic(err)
@@ -320,7 +327,7 @@ Return the entity name.
 Features are activated via the `feature` option:
 
 ```go
-client := sdk.NewNotionSDK(map[string]any{
+client, err := sdk.NewNotionSDK(map[string]any{
     "feature": map[string]any{
         "debug": map[string]any{"active": true},
         "idempotency": map[string]any{"active": true},
@@ -333,16 +340,19 @@ client := sdk.NewNotionSDK(map[string]any{
         "timeout": map[string]any{"active": true},
     },
 })
+if err != nil {
+    panic(err)
+}
 ```
 
 
 ### Configuring features
 
 Each feature is inactive until switched on, and an SDK with no feature
-configured does no feature work at all. Every option below keeps its default
-unless you name it.
+configured does no feature work at all.
+Every option below keeps its default unless you name it.
 
-The array form of \`feature\` is significant: several features wrap the
+The array form of `feature` is significant: several features wrap the
 transport, and the order you list them in is the order they nest.
 
 #### Ordering
@@ -353,10 +363,10 @@ a feature activated later sits OUTSIDE one activated earlier, and sees the call
 first.
 
 That decides behaviour, not just sequence: a feature that short-circuits the
-call, such as a cache serving a hit, stops every feature nested inside it from
+call stops every feature nested inside it from
 ever seeing that call.
 
-`debug`, `idempotency`, `metrics`, `paging`, `test` attach to pipeline hooks
+`debug`, `idempotency`, `metrics`, `paging` attach to pipeline hooks
 rather than the transport, so their order does not affect what they observe.
 
 #### `debug`
@@ -434,6 +444,7 @@ Metrics.
 | Option | Type |
 |---|---|
 | `now` | function |
+| `sink` | function |
 
 These take no default: the feature behaves one way when you supply them and
 another when you do not.
@@ -462,6 +473,7 @@ Paging.
 | `cursorParam` | `'cursor'` |
 | `firstVar` | `'first'` |
 | `limitParam` | `'limit'` |
+| `next` | `'auto'` |
 | `pageParam` | `'page'` |
 | `startPage` | `1` |
 
@@ -493,11 +505,11 @@ Rate limiting.
 | Option | Default |
 |---|---|
 | `active` | `false` |
-| `burst` | `5` |
 | `rate` | `5` |
 
 | Option | Type |
 |---|---|
+| `burst` | number |
 | `now` | function |
 | `sleep` | function |
 
@@ -575,6 +587,7 @@ its default unless you name it.
 
 - Wraps the transport: its place in the activation order decides what it
   sees. See [Ordering](#ordering) above.
+- Also attaches to pipeline hooks.
 - Inactive by default: leaving it out costs nothing at runtime.
 
 #### `test`
@@ -602,10 +615,9 @@ its default unless you name it.
 
 **Considerations**
 
-- Attaches to pipeline hooks, not the transport, so activation order does
-  not change what it observes.
 - Installs the BASE transport that the wrapping features wrap, so it must be
   activated before them.
+- Also attaches to pipeline hooks.
 - Inactive by default: leaving it out costs nothing at runtime.
 
 #### `timeout`

@@ -51,8 +51,16 @@ class TestDatabaseEntity:
             if _skip:
                 pytest.skip(_reason or "skipped via sdk-test-control.json")
                 return
+        if setup["live"] and os.environ.get("VOXGIG_GETONLY_GUARD") == "TRUE":
+            print("LIVE STEP {\"id\":\"database.create.0\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs POST /databases\"}")
+            print("LIVE STEP {\"id\":\"database.update.1\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs PATCH /databases/{id}\"}")
+            print("LIVE STEP {\"id\":\"database.load.2\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: reads a record only database.create.0 gives\"}")
+            pytest.skip("Live coverage incomplete: database.create.0 excluded (GET-only live run: needs POST /databases); database.update.1 excluded (GET-only live run: needs PATCH /databases/{id}); database.load.2 excluded (GET-only live run: reads a record only database.create.0 gives)")
+
         client = setup["client"]
 
+        if setup["live"]:
+            runner.live_pace()
         # CREATE
         database_ref01_ent = client.Database(None)
         database_ref01_data = helpers.to_map(vs.getprop(
@@ -62,6 +70,8 @@ class TestDatabaseEntity:
         assert database_ref01_data is not None
         assert database_ref01_data["id"] is not None
 
+        if setup["live"]:
+            runner.live_pace()
         # UPDATE
         database_ref01_data_up0_up = {
             "id": database_ref01_data["id"],
@@ -73,9 +83,11 @@ class TestDatabaseEntity:
 
         database_ref01_resdata_up0 = helpers.to_map(runner.entity_data(database_ref01_ent.update(database_ref01_data_up0_up, None)))
         assert database_ref01_resdata_up0 is not None
-        assert database_ref01_resdata_up0["id"] == database_ref01_data_up0_up["id"]
+        assert runner.live_same_id(database_ref01_resdata_up0.get("id"), database_ref01_data_up0_up["id"])
         assert database_ref01_resdata_up0[database_ref01_markdef_up0_name] == database_ref01_markdef_up0_value
 
+        if setup["live"]:
+            runner.live_pace()
         # LOAD
         database_ref01_match_dt0 = {
             "id": database_ref01_data["id"],
@@ -83,7 +95,7 @@ class TestDatabaseEntity:
         database_ref01_data_dt0_loaded = database_ref01_ent.load(database_ref01_match_dt0, None)
         database_ref01_data_dt0_load_result = helpers.to_map(runner.entity_data(database_ref01_data_dt0_loaded))
         assert database_ref01_data_dt0_load_result is not None
-        assert database_ref01_data_dt0_load_result["id"] == database_ref01_data["id"]
+        assert runner.live_same_id(database_ref01_data_dt0_load_result.get("id"), database_ref01_data["id"])
 
 
 

@@ -52,8 +52,18 @@ class PageEntityTest extends TestCase
                 return;
             }
         }
+        if (!empty($setup["live"]) && getenv('VOXGIG_GETONLY_GUARD') === "TRUE") {
+            fwrite(STDOUT, 'LIVE STEP {"id":"page.create.0","state":"excluded","attempted":false,"reason":"GET-only live run: needs POST /pages"}' . "\n");
+            fwrite(STDOUT, 'LIVE STEP {"id":"page.update.1","state":"excluded","attempted":false,"reason":"GET-only live run: needs PATCH /pages/{id}"}' . "\n");
+            fwrite(STDOUT, 'LIVE STEP {"id":"page.load.2","state":"excluded","attempted":false,"reason":"GET-only live run: reads a record only page.create.0 gives"}' . "\n");
+            $this->markTestSkipped('Live coverage incomplete: page.create.0 excluded (GET-only live run: needs POST /pages); page.update.1 excluded (GET-only live run: needs PATCH /pages/{id}); page.load.2 excluded (GET-only live run: reads a record only page.create.0 gives)');
+        }
+
         $client = $setup["client"];
 
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
+        }
         // CREATE
         $page_ref01_ent = $client->Page(null);
         $page_ref01_data = Helpers::to_map(Vs::getprop(
@@ -64,6 +74,9 @@ class PageEntityTest extends TestCase
         $this->assertNotNull($page_ref01_data);
         $this->assertNotNull($page_ref01_data["id"]);
 
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
+        }
         // UPDATE
         $page_ref01_data_up0_up = [
             "id" => $page_ref01_data["id"],
@@ -76,9 +89,12 @@ class PageEntityTest extends TestCase
         $page_ref01_resdata_up0_result = $page_ref01_ent->update($page_ref01_data_up0_up, null);
         $page_ref01_resdata_up0 = Helpers::to_map(is_object($page_ref01_resdata_up0_result) && method_exists($page_ref01_resdata_up0_result, 'data_get') ? $page_ref01_resdata_up0_result->data_get() : $page_ref01_resdata_up0_result);
         $this->assertNotNull($page_ref01_resdata_up0);
-        $this->assertEquals($page_ref01_resdata_up0["id"], $page_ref01_data_up0_up["id"]);
+        $this->assertTrue(Runner::live_same_id($page_ref01_resdata_up0["id"] ?? null, $page_ref01_data_up0_up["id"]));
         $this->assertEquals($page_ref01_resdata_up0[$page_ref01_markdef_up0_name], $page_ref01_markdef_up0_value);
 
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
+        }
         // LOAD
         $page_ref01_match_dt0 = [
             "id" => $page_ref01_data["id"],
@@ -86,7 +102,7 @@ class PageEntityTest extends TestCase
         $page_ref01_data_dt0_loaded = $page_ref01_ent->load($page_ref01_match_dt0, null);
         $page_ref01_data_dt0_load_result = Helpers::to_map(is_object($page_ref01_data_dt0_loaded) && method_exists($page_ref01_data_dt0_loaded, 'data_get') ? $page_ref01_data_dt0_loaded->data_get() : $page_ref01_data_dt0_loaded);
         $this->assertNotNull($page_ref01_data_dt0_load_result);
-        $this->assertEquals($page_ref01_data_dt0_load_result["id"], $page_ref01_data["id"]);
+        $this->assertTrue(Runner::live_same_id($page_ref01_data_dt0_load_result["id"] ?? null, $page_ref01_data["id"]));
 
     }
 }

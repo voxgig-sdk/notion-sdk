@@ -20,7 +20,7 @@ import {
 } from '../../utility'
 
 
-loadEnvLocal(__dirname + '/../../../.env.local')
+loadEnvLocal(__dirname + '/../../../../.env.local')
 
 
 describe('PageDirect', async () => {
@@ -43,6 +43,11 @@ describe('PageDirect', async () => {
     if (liveScenariosActive()) { t.skip('Covered by live operation scenarios'); return }
     const setup = directSetup({ id: 'direct01' })
     if (maybeSkipControl(t, 'direct', 'direct-load-page', setup.live)) return
+    if (setup.live && 'TRUE' === process.env.VOXGIG_GETONLY_GUARD && null == setup.idmap?.["page01"]) {
+      console.log("LIVE STEP {\"id\":\"direct-load-page\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs page01, which only POST /pages gives\"}")
+      t.skip("Live coverage incomplete: direct-load-page excluded (GET-only live run: needs page01, which only POST /pages gives)")
+      return
+    }
     if (skipIfMissingIds(t, setup, ["page01"], LIVE_STRICT)) return
     const { client, calls } = setup
 

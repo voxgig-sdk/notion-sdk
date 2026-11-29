@@ -7,16 +7,16 @@ class NotionResponse
 
   def initialize(resmap = {})
     resmap ||= {}
-    s = VoxgigStruct.getprop(resmap, "status")
+    s = NotionStruct.getprop(resmap, "status")
     @status = s.is_a?(Numeric) ? s.to_i : -1
-    st = VoxgigStruct.getprop(resmap, "statusText")
+    st = NotionStruct.getprop(resmap, "statusText")
     @status_text = st.is_a?(String) ? st : ""
-    @headers = VoxgigStruct.getprop(resmap, "headers")
-    jf = VoxgigStruct.getprop(resmap, "json")
+    @headers = NotionStruct.getprop(resmap, "headers")
+    jf = NotionStruct.getprop(resmap, "json")
     @json_func = jf.is_a?(Proc) ? jf : nil
-    @body = VoxgigStruct.getprop(resmap, "body")
-    @err = VoxgigStruct.getprop(resmap, "err")
+    @body = NotionStruct.getprop(resmap, "body")
+    @err = NotionStruct.getprop(resmap, "err")
     # Set by a transport that could not read a non-blank body as JSON.
-    @unreadable = true == VoxgigStruct.getprop(resmap, "unreadable")
+    @unreadable = true == NotionStruct.getprop(resmap, "unreadable")
   end
 end

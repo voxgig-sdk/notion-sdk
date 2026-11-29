@@ -30,11 +30,7 @@ class DatabaseLoadMatch(TypedDict):
     id: str
 
 
-class DatabaseCreateData(TypedDict, total=False):
-    created_time: str
-    id: str
-    last_edited_time: str
-    object: str
+class DatabaseCreateData(TypedDict):
     parent: dict
     properties: dict
     title: list
@@ -45,10 +41,6 @@ class DatabaseUpdateDataRequired(TypedDict):
 
 
 class DatabaseUpdateData(DatabaseUpdateDataRequired, total=False):
-    created_time: str
-    last_edited_time: str
-    object: str
-    parent: dict
     properties: dict
     title: list
 
@@ -67,12 +59,7 @@ class PageLoadMatch(TypedDict):
     id: str
 
 
-class PageCreateData(TypedDict, total=False):
-    archived: bool
-    created_time: str
-    id: str
-    last_edited_time: str
-    object: str
+class PageCreateData(TypedDict):
     parent: dict
     properties: dict
 
@@ -83,8 +70,4 @@ class PageUpdateDataRequired(TypedDict):
 
 class PageUpdateData(PageUpdateDataRequired, total=False):
     archived: bool
-    created_time: str
-    last_edited_time: str
-    object: str
-    parent: dict
     properties: dict

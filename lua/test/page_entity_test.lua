@@ -44,8 +44,19 @@ describe("PageEntity", function()
         return
       end
     end
+    if setup.live and os.getenv("VOXGIG_GETONLY_GUARD") == "TRUE" then
+      print("LIVE STEP {\"id\":\"page.create.0\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs POST /pages\"}")
+      print("LIVE STEP {\"id\":\"page.update.1\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs PATCH /pages/{id}\"}")
+      print("LIVE STEP {\"id\":\"page.load.2\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: reads a record only page.create.0 gives\"}")
+      pending("Live coverage incomplete: page.create.0 excluded (GET-only live run: needs POST /pages); page.update.1 excluded (GET-only live run: needs PATCH /pages/{id}); page.load.2 excluded (GET-only live run: reads a record only page.create.0 gives)")
+      return
+    end
+
     local client = setup.client
 
+    if setup.live then
+      runner.live_pace()
+    end
     -- CREATE
     local page_ref01_ent = client:Page(nil)
     local page_ref01_data = helpers.to_map(vs.getprop(
@@ -57,6 +68,9 @@ describe("PageEntity", function()
     assert.is_not_nil(page_ref01_data)
     assert.is_not_nil(page_ref01_data["id"])
 
+    if setup.live then
+      runner.live_pace()
+    end
     -- UPDATE
     local page_ref01_data_up0_up = {
       id = page_ref01_data["id"],
@@ -70,9 +84,12 @@ describe("PageEntity", function()
     assert.is_nil(err)
     local page_ref01_resdata_up0 = helpers.to_map(type(page_ref01_resdata_up0_result) == 'table' and page_ref01_resdata_up0_result.data_get and page_ref01_resdata_up0_result:data_get() or page_ref01_resdata_up0_result)
     assert.is_not_nil(page_ref01_resdata_up0)
-    assert.are.equal(page_ref01_resdata_up0["id"], page_ref01_data_up0_up["id"])
+    assert.is_true(runner.live_same_id(page_ref01_resdata_up0["id"], page_ref01_data_up0_up["id"]))
     assert.are.equal(page_ref01_resdata_up0[page_ref01_markdef_up0_name], page_ref01_markdef_up0_value)
 
+    if setup.live then
+      runner.live_pace()
+    end
     -- LOAD
     local page_ref01_match_dt0 = {
       id = page_ref01_data["id"],
@@ -81,7 +98,7 @@ describe("PageEntity", function()
     assert.is_nil(err)
     local page_ref01_data_dt0_load_result = helpers.to_map(type(page_ref01_data_dt0_loaded) == 'table' and page_ref01_data_dt0_loaded.data_get and page_ref01_data_dt0_loaded:data_get() or page_ref01_data_dt0_loaded)
     assert.is_not_nil(page_ref01_data_dt0_load_result)
-    assert.are.equal(page_ref01_data_dt0_load_result["id"], page_ref01_data["id"])
+    assert.is_true(runner.live_same_id(page_ref01_data_dt0_load_result["id"], page_ref01_data["id"]))
 
   end)
 end)

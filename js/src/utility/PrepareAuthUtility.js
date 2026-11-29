@@ -1,6 +1,8 @@
 
 const CRED_name = 'authorization'
 
+const { callArgs } = require('./ParamUtility')
+
 const OPTION_apikey = 'apikey'
 
 const NOTFOUND = '__NOTFOUND__'
@@ -30,6 +32,15 @@ function prepareAuth(ctx) {
   const headers = spec.headers
 
   const options = client.options()
+
+  const named = [CRED_name, credName(options.auth?.name)]
+  const own = callArgs(ctx, 'header')
+    .filter((arg) => null != arg.val && named.includes(arg.wire.toLowerCase()))
+  if (0 < own.length) {
+    // A redirect to another origin drops what the registry knows.
+    for (const arg of own) utility.cleanAdd(ctx, struct.stringify(arg.val))
+    return spec
+  }
 
   // Public APIs that need no auth omit the options.auth block entirely.
   if (null == options.auth) {

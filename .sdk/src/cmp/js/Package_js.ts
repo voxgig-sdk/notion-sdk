@@ -13,11 +13,12 @@ import {
   PUBLISHER_URL,
   packageVersion,
   authorInfo,
-  targetFeatures, envName,
+  targetFeatures,
   hasLiveScenarios,
   npmScriptRm,
   npmScriptEnv,
   npmScriptTestSome,
+  fact,
 } from '@voxgig/sdkgen'
 
 
@@ -78,10 +79,10 @@ const Package = cmp(async function Package(props: any) {
     // What actually ships. Without `files`, `npm publish` packs the test
     // suite and the build scaffolding too. The js target runs from `src`
     // directly (no build step), so that and the docs are the whole package.
-    files: ['src', 'README.md', 'REFERENCE.md'],
+    files: ['src', '!src/**/AGENTS.md', '!src/**/CLAUDE.md', 'README.md', 'REFERENCE.md', 'SKILL.md'],
     scripts: {
       ...(hasLiveScenarios(model) ? {
-        'test:live': 'node ' + npmScriptEnv(envName(model) + '_TEST_LIVE', 'TRUE') +
+        'test:live': 'node ' + npmScriptEnv(fact(model.main[KIT], 'env').live, 'TRUE') +
           ' --test test/live.test.js',
       } : {}),
 

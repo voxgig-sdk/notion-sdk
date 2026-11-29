@@ -1,15 +1,6 @@
 {
-  "NAME": "NOTION",
-  "Name": "Notion",
   "def": "notion-pages-databases-only.json",
   "main": {
-    "api": {
-      "entity": {},
-      "guide": {}
-    },
-    "custom": {
-      "plurals": {}
-    },
     "def": {
       "desc": ""
     },
@@ -33,6 +24,7 @@
         "repr": "auto"
       },
       "contributor": {},
+      "copies": "merge",
       "doc": {
         "active": true,
         "assets": {
@@ -204,6 +196,7 @@
           "name": "database",
           "op": {
             "create": {
+              "active": true,
               "input": "data",
               "name": "create",
               "points": [
@@ -242,6 +235,7 @@
               ]
             },
             "load": {
+              "active": true,
               "input": "data",
               "name": "load",
               "points": [
@@ -293,6 +287,7 @@
               ]
             },
             "update": {
+              "active": true,
               "input": "data",
               "name": "update",
               "points": [
@@ -427,6 +422,7 @@
           "name": "page",
           "op": {
             "create": {
+              "active": true,
               "input": "data",
               "name": "create",
               "points": [
@@ -464,6 +460,7 @@
               ]
             },
             "load": {
+              "active": true,
               "input": "data",
               "name": "load",
               "points": [
@@ -515,6 +512,7 @@
               ]
             },
             "update": {
+              "active": true,
               "input": "data",
               "name": "update",
               "points": [
@@ -597,7 +595,7 @@
               "now": "`$FUNCTION`",
               "onEntry": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "Request/response capture ring buffer for debugging",
           "hook": {
@@ -625,6 +623,10 @@
               "active": true,
               "await": false
             },
+            "PrePoint": {
+              "active": false,
+              "await": false
+            },
             "PreRequest": {
               "active": true,
               "await": false
@@ -650,6 +652,10 @@
               "await": false
             },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -718,7 +724,7 @@
             "optspec": {
               "keygen": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "Idempotency keys for safe retries of mutating operations",
           "hook": {
@@ -742,6 +748,14 @@
               "active": false,
               "await": false
             },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
+              "active": false,
+              "await": false
+            },
             "PreRequest": {
               "active": true,
               "await": false
@@ -762,7 +776,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -817,9 +839,10 @@
               "active": false
             },
             "optspec": {
-              "now": "`$FUNCTION`"
+              "now": "`$FUNCTION`",
+              "sink": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "Statistics capture: per-operation counters and latency",
           "hook": {
@@ -878,6 +901,10 @@
             "SetData": {
               "active": false,
               "await": false
+            },
+            "SetMatch": {
+              "active": false,
+              "await": false
             }
           },
           "name": "metrics",
@@ -932,6 +959,7 @@
               "cursorParam": "cursor",
               "firstVar": "first",
               "limitParam": "limit",
+              "next": "auto",
               "pageParam": "page",
               "startPage": 1
             },
@@ -939,7 +967,7 @@
               "limit": "`$NUMBER`",
               "ops": "`$LIST`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "Pagination signals for list operations",
           "hook": {
@@ -963,6 +991,14 @@
               "active": false,
               "await": false
             },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
+              "active": false,
+              "await": false
+            },
             "PreRequest": {
               "active": true,
               "await": false
@@ -983,7 +1019,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -1036,14 +1080,14 @@
           "config": {
             "options": {
               "active": false,
-              "burst": 5,
               "rate": 5
             },
             "optspec": {
+              "burst": "`$NUMBER`",
               "now": "`$FUNCTION`",
               "sleep": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "Client-side rate limiting via a token bucket",
           "hook": {
@@ -1067,6 +1111,14 @@
               "active": false,
               "await": false
             },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
+              "active": false,
+              "await": false
+            },
             "PreRequest": {
               "active": false,
               "await": false
@@ -1087,7 +1139,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -1158,7 +1218,7 @@
               "jitter": "`$BOOLEAN`",
               "sleep": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "Automatic retry of transient failures with exponential backoff",
           "hook": {
@@ -1182,6 +1242,14 @@
               "active": false,
               "await": false
             },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
+              "active": false,
+              "await": false
+            },
             "PreRequest": {
               "active": false,
               "await": false
@@ -1202,7 +1270,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -1264,84 +1340,84 @@
               "url": ""
             },
             "optspec": {},
-            "strict": false
+            "strict": true
           },
           "deps": {
             "csharp": {
               "Voxgig.Station": {
                 "active": true,
                 "kind": "prod",
-                "version": "0.0.1"
+                "version": "0.5.0"
               }
             },
             "dart": {
               "voxgig_station": {
                 "active": true,
                 "kind": "prod",
-                "version": ">=0.0.1"
+                "version": ">=0.5.0"
               }
             },
             "elixir": {
               "voxgig_station": {
                 "active": true,
                 "kind": "prod",
-                "version": ">=0.0.1"
+                "version": ">=0.5.0"
               }
             },
             "go": {
               "github.com/voxgig/station/go": {
                 "active": true,
                 "kind": "prod",
-                "version": "v0.0.1"
+                "version": "v0.5.0"
               }
             },
             "java": {
               "com.voxgig:station": {
                 "active": true,
                 "kind": "prod",
-                "version": "0.0.1"
+                "version": "0.5.0"
               }
             },
             "js": {
               "@voxgig/station-js": {
                 "active": true,
                 "kind": "peer",
-                "version": ">=0.0.1"
+                "version": ">=0.5.0"
               }
             },
             "kotlin": {
               "com.voxgig:station": {
                 "active": true,
                 "kind": "prod",
-                "version": "0.0.1"
+                "version": "0.5.0"
               }
             },
             "php": {
               "voxgig/station": {
                 "active": true,
                 "kind": "prod",
-                "version": "0.0.1"
+                "version": "0.5.0"
               }
             },
             "py": {
               "voxgig-station": {
                 "active": true,
                 "kind": "prod",
-                "version": "0.0.1"
+                "version": "0.5.0"
               }
             },
             "rb": {
               "voxgig_station": {
                 "active": true,
                 "kind": "prod",
-                "version": "0.0.1"
+                "version": "0.5.0"
               }
             },
             "rust": {
               "voxgig_station": {
                 "active": true,
                 "kind": "prod",
-                "version": ">=0.0.1"
+                "version": ">=0.5.0"
               }
             },
             "swift": {
@@ -1349,14 +1425,14 @@
                 "active": true,
                 "kind": "prod",
                 "url": "https://github.com/voxgig/station-swift",
-                "version": "0.0.1"
+                "version": "0.5.0"
               }
             },
             "ts": {
               "@voxgig/station": {
                 "active": true,
                 "kind": "peer",
-                "version": ">=0.0.1"
+                "version": ">=0.5.0"
               }
             }
           },
@@ -1416,6 +1492,10 @@
             "SetData": {
               "active": false,
               "await": false
+            },
+            "SetMatch": {
+              "active": false,
+              "await": false
             }
           },
           "name": "station",
@@ -1471,7 +1551,7 @@
               "entity": "`$MAP`",
               "net": "`$MAP`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "In-memory mock transport for testing without a live server",
           "hook": {
@@ -1492,6 +1572,10 @@
               "await": false
             },
             "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
               "active": false,
               "await": false
             },
@@ -1516,6 +1600,10 @@
               "await": false
             },
             "PreTarget": {
+              "active": false,
+              "await": false
+            },
+            "PreUnexpected": {
               "active": false,
               "await": false
             },
@@ -1583,7 +1671,7 @@
               "now": "`$FUNCTION`",
               "setTimer": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
           "description": "Per-request timeout with transport abort",
           "hook": {
@@ -1607,6 +1695,14 @@
               "active": false,
               "await": false
             },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
+              "active": false,
+              "await": false
+            },
             "PreRequest": {
               "active": false,
               "await": false
@@ -1627,7 +1723,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -1805,6 +1909,9 @@
           ]
         }
       },
+      "http": {
+        "useragent": ""
+      },
       "info": {
         "description": "Create, read, and update Notion pages and databases.",
         "security": {
@@ -1872,6 +1979,10 @@
             "`$OPEN`": true
           }
         },
+        "tls": {
+          "ca": "",
+          "fingerprint": ""
+        },
         "utility": {}
       },
       "phase": {
@@ -1884,6 +1995,7 @@
       },
       "publisher": {
         "name": "",
+        "official": false,
         "security": "",
         "url": ""
       },
@@ -1902,6 +2014,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {},
           "ext": "c",
           "feature": {
@@ -1910,6 +2023,15 @@
               "tests/sdk_pipeline_test.c"
             ],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "all",
+              "build",
+              "check-tls",
+              "clean",
+              "test"
+            ]
           },
           "module": {
             "goversion": "",
@@ -1933,6 +2055,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": false,
             "registry": {
               "active": false,
               "name": "none",
@@ -1960,6 +2083,7 @@
           "superseded": [
             "tests/runner.h"
           ],
+          "surface": "",
           "title": "C"
         },
         "go": {
@@ -1972,6 +2096,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {},
           "ext": "go",
           "feature": {
@@ -1979,6 +2104,11 @@
               "test/feature_test.go"
             ],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2002,6 +2132,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "",
@@ -2030,7 +2161,8 @@
             "test/runner_test.go",
             "test/struct_runner_test.go"
           ],
-          "title": "Golang"
+          "surface": "",
+          "title": "Go"
         },
         "go-cli": {
           "active": true,
@@ -2042,11 +2174,15 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "go",
           "deps": {},
           "ext": "go",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": []
           },
           "module": {
             "goversion": "",
@@ -2084,6 +2220,7 @@
           },
           "provides": {},
           "publish": {
+            "recipe": false,
             "registry": {
               "active": false,
               "name": "",
@@ -2108,6 +2245,7 @@
             "version": "0.0.1"
           },
           "superseded": [],
+          "surface": "cli",
           "title": "Go CLI"
         },
         "go-mcp": {
@@ -2120,11 +2258,15 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "go",
           "deps": {},
           "ext": "go",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": []
           },
           "module": {
             "goversion": "",
@@ -2162,6 +2304,7 @@
           },
           "provides": {},
           "publish": {
+            "recipe": false,
             "registry": {
               "active": false,
               "name": "",
@@ -2186,6 +2329,7 @@
             "version": "0.0.1"
           },
           "superseded": [],
+          "surface": "mcp",
           "title": "Go MCP server",
           "tool": {
             "write": false
@@ -2201,6 +2345,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {
             "dotenv": {
               "active": true,
@@ -2212,6 +2357,11 @@
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2235,6 +2385,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "npm",
@@ -2261,6 +2412,7 @@
           "superseded": [
             "test/runner.js"
           ],
+          "surface": "",
           "title": "JavaScript"
         },
         "lua": {
@@ -2273,6 +2425,7 @@
           "comment": {
             "line": "--"
           },
+          "consumes": "",
           "deps": {
             "dkjson": {
               "active": true,
@@ -2282,8 +2435,16 @@
           },
           "ext": "lua",
           "feature": {
-            "fullset": [],
+            "fullset": [
+              "test/feature_test.lua"
+            ],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "clean",
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2307,6 +2468,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "luarocks",
@@ -2334,6 +2496,7 @@
           "superseded": [
             "test/struct_runner.lua"
           ],
+          "surface": "",
           "title": "Lua"
         },
         "php": {
@@ -2346,11 +2509,18 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {},
           "ext": "php",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish",
+              "test"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2374,6 +2544,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "packagist",
@@ -2401,6 +2572,7 @@
           "superseded": [
             "test/StructRunner.php"
           ],
+          "surface": "",
           "title": "PHP"
         },
         "py": {
@@ -2413,17 +2585,18 @@
           "comment": {
             "line": "#"
           },
-          "deps": {
-            "requests": {
-              "active": true,
-              "kind": "prod",
-              "version": "2.33"
-            }
-          },
+          "consumes": "",
+          "deps": {},
           "ext": "py",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "clean",
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2447,6 +2620,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "pypi",
@@ -2474,6 +2648,7 @@
           "superseded": [
             "test/struct_runner.py"
           ],
+          "surface": "",
           "title": "Python"
         },
         "rb": {
@@ -2486,6 +2661,7 @@
           "comment": {
             "line": "#"
           },
+          "consumes": "",
           "deps": {
             "json": {
               "active": true,
@@ -2497,6 +2673,12 @@
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish",
+              "test"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2520,6 +2702,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "rubygems",
@@ -2547,6 +2730,7 @@
           "superseded": [
             "test/struct_runner.rb"
           ],
+          "surface": "",
           "title": "Ruby"
         },
         "ts": {
@@ -2559,6 +2743,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {
             "@types/node": {
               "active": true,
@@ -2575,6 +2760,11 @@
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2598,6 +2788,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "npm",
@@ -2629,6 +2820,7 @@
             "src/feature/secrets/sekreto/provider/Registry.ts",
             "src/feature/secrets/sekreto/provider/http.ts"
           ],
+          "surface": "",
           "title": "TypeScript"
         }
       },
@@ -2653,8 +2845,5 @@
     }
   },
   "name": "notion",
-  "name-": "notion",
-  "name_": "notion",
-  "name__orig": "notion",
   "origin": "voxgig-sdk"
 }

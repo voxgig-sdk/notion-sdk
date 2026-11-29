@@ -33,23 +33,15 @@ class DatabaseLoadMatch
 /** Request payload for Database#create. */
 class DatabaseCreateData
 {
-    public ?string $created_time = null;
-    public ?string $id = null;
-    public ?string $last_edited_time = null;
-    public ?string $object = null;
-    public ?array $parent = null;
-    public ?array $properties = null;
-    public ?array $title = null;
+    public array $parent;
+    public array $properties;
+    public array $title;
 }
 
 /** Request payload for Database#update. */
 class DatabaseUpdateData
 {
     public string $id;
-    public ?string $created_time = null;
-    public ?string $last_edited_time = null;
-    public ?string $object = null;
-    public ?array $parent = null;
     public ?array $properties = null;
     public ?array $title = null;
 }
@@ -75,13 +67,8 @@ class PageLoadMatch
 /** Request payload for Page#create. */
 class PageCreateData
 {
-    public ?bool $archived = null;
-    public ?string $created_time = null;
-    public ?string $id = null;
-    public ?string $last_edited_time = null;
-    public ?string $object = null;
-    public ?array $parent = null;
-    public ?array $properties = null;
+    public array $parent;
+    public array $properties;
 }
 
 /** Request payload for Page#update. */
@@ -89,10 +76,6 @@ class PageUpdateData
 {
     public string $id;
     public ?bool $archived = null;
-    public ?string $created_time = null;
-    public ?string $last_edited_time = null;
-    public ?string $object = null;
-    public ?array $parent = null;
     public ?array $properties = null;
 }
 

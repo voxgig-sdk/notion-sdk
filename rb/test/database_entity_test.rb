@@ -5,7 +5,7 @@ require "json"
 require_relative "../Notion_sdk"
 require_relative "runner"
 
-class DatabaseEntityTest < Minitest::Test
+class Notion::DatabaseEntityTest < Minitest::Test
   # main.kit.test.live.strict is true (the default is true): a live
   # request that fails, or a live test missing an input it needs,
   # fails the test.
@@ -41,8 +41,16 @@ class DatabaseEntityTest < Minitest::Test
         return
       end
     end
+    if setup[:live] && ENV["VOXGIG_GETONLY_GUARD"] == "TRUE"
+      puts "LIVE STEP {\"id\":\"database.create.0\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs POST /databases\"}"
+      puts "LIVE STEP {\"id\":\"database.update.1\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs PATCH /databases/{id}\"}"
+      puts "LIVE STEP {\"id\":\"database.load.2\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: reads a record only database.create.0 gives\"}"
+      skip("Live coverage incomplete: database.create.0 excluded (GET-only live run: needs POST /databases); database.update.1 excluded (GET-only live run: needs PATCH /databases/{id}); database.load.2 excluded (GET-only live run: reads a record only database.create.0 gives)")
+    end
+
     client = setup[:client]
 
+    Runner.live_pace if setup[:live]
     # CREATE
     database_ref01_ent = client.Database(nil)
     database_ref01_data = Helpers.to_map(Vs.getprop(
@@ -53,6 +61,7 @@ class DatabaseEntityTest < Minitest::Test
     assert !database_ref01_data.nil?
     assert !database_ref01_data["id"].nil?
 
+    Runner.live_pace if setup[:live]
     # UPDATE
     database_ref01_data_up0_up = {
       "id" => database_ref01_data["id"],
@@ -65,9 +74,10 @@ class DatabaseEntityTest < Minitest::Test
     database_ref01_resdata_up0_result = database_ref01_ent.update(database_ref01_data_up0_up, nil)
     database_ref01_resdata_up0 = Helpers.to_map(database_ref01_resdata_up0_result.respond_to?(:data_get) ? database_ref01_resdata_up0_result.data_get : database_ref01_resdata_up0_result)
     assert !database_ref01_resdata_up0.nil?
-    assert_equal database_ref01_resdata_up0["id"], database_ref01_data_up0_up["id"]
+    assert Runner.live_same_id(database_ref01_resdata_up0["id"], database_ref01_data_up0_up["id"])
     assert_equal database_ref01_resdata_up0[database_ref01_markdef_up0_name], database_ref01_markdef_up0_value
 
+    Runner.live_pace if setup[:live]
     # LOAD
     database_ref01_match_dt0 = {
       "id" => database_ref01_data["id"],
@@ -75,7 +85,7 @@ class DatabaseEntityTest < Minitest::Test
     database_ref01_data_dt0_loaded = database_ref01_ent.load(database_ref01_match_dt0, nil)
     database_ref01_data_dt0_load_result = Helpers.to_map(database_ref01_data_dt0_loaded.respond_to?(:data_get) ? database_ref01_data_dt0_loaded.data_get : database_ref01_data_dt0_loaded)
     assert !database_ref01_data_dt0_load_result.nil?
-    assert_equal database_ref01_data_dt0_load_result["id"], database_ref01_data["id"]
+    assert Runner.live_same_id(database_ref01_data_dt0_load_result["id"], database_ref01_data["id"])
 
   end
 end

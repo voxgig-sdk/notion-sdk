@@ -26,10 +26,10 @@ module NotionUtilities
   # Servers put the machine-readable code in `extensions.code`;
   # Linear-style APIs use `extensions.type`.
   GraphqlErrorCode = ->(gqlerr) {
-    ext = VoxgigStruct.getprop(gqlerr, 'extensions') || {}
+    ext = NotionStruct.getprop(gqlerr, 'extensions') || {}
 
-    raw = VoxgigStruct.getprop(ext, 'code') ||
-          VoxgigStruct.getprop(ext, 'type') || ''
+    raw = NotionStruct.getprop(ext, 'code') ||
+          NotionStruct.getprop(ext, 'type') || ''
     raw = raw.to_s.upcase
 
     if raw.include?('AUTH') || raw.include?('FORBIDDEN') ||
@@ -55,7 +55,7 @@ module NotionUtilities
   # `from`) takes the request data as a whole — which is what makes a
   # generated create/update call look exactly like its REST equivalent.
   GraphqlBody = ->(ctx) {
-    gql = VoxgigStruct.getprop(ctx.point, 'graphql')
+    gql = NotionStruct.getprop(ctx.point, 'graphql')
     next nil unless gql.is_a?(Hash)
 
     # reqmatch/reqdata hold the caller's arguments for THIS call; data/match
@@ -71,14 +71,14 @@ module NotionUtilities
 
     variables = {}
 
-    varlist = VoxgigStruct.getprop(gql, 'vars')
+    varlist = NotionStruct.getprop(gql, 'vars')
     varlist = [] unless varlist.is_a?(Array)
 
     varlist.each do |spec|
       next unless spec.is_a?(Hash)
 
-      name = VoxgigStruct.getprop(spec, 'name')
-      from = VoxgigStruct.getprop(spec, 'from')
+      name = NotionStruct.getprop(spec, 'name')
+      from = NotionStruct.getprop(spec, 'from')
 
       if from.nil? || '' == from
         # The input object IS the request body. Strip the action selector,
@@ -91,13 +91,13 @@ module NotionUtilities
 
       # Only send variables the caller actually supplied: sending an
       # explicit null would clear a field on many APIs.
-      val = VoxgigStruct.getprop(reqsrc, from)
-      val = VoxgigStruct.getprop(datasrc, from) if val.nil?
+      val = NotionStruct.getprop(reqsrc, from)
+      val = NotionStruct.getprop(datasrc, from) if val.nil?
       variables[name] = val unless val.nil?
     end
 
     {
-      'query' => VoxgigStruct.getprop(gql, 'doc'),
+      'query' => NotionStruct.getprop(gql, 'doc'),
       'variables' => variables
     }
   }
@@ -114,13 +114,13 @@ module NotionUtilities
     point = ctx.point
 
     next false if result.nil? || point.nil?
-    next false unless 'graphql' == VoxgigStruct.getprop(point, 'kind')
+    next false unless 'graphql' == NotionStruct.getprop(point, 'kind')
 
-    errors = VoxgigStruct.getprop(result.body, 'errors')
+    errors = NotionStruct.getprop(result.body, 'errors')
     next false unless errors.is_a?(Array) && !errors.empty?
 
     first = errors[0]
-    msg = VoxgigStruct.getprop(first, 'message') || 'graphql error'
+    msg = NotionStruct.getprop(first, 'message') || 'graphql error'
     msg = msg + ' (+' + (errors.length - 1).to_s + ' more)' if 1 < errors.length
 
     result.err = ctx.make_error(GraphqlErrorCode.call(first), 'graphql: ' + msg)

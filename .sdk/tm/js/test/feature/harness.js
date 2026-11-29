@@ -1,13 +1,12 @@
 
 // Offline feature-test harness for the generated SDK.
 //
-// Feature behaviour (retry, cache, rbac, telemetry, ...) is unit-tested by
-// driving each feature class through a faithful miniature of the real
-// operation pipeline against a configurable mock transport — the same hook
-// order and short-circuit rules as the generated Entity*Op code, but with
-// no live server and no API-specific fixtures. Feature instances are built
-// via `config.makeFeature`, so only features actually present in this SDK
-// are exercised (see `hasFeature`).
+// Feature behaviour is unit-tested by driving each feature class through a
+// faithful miniature of the real operation pipeline against a configurable
+// mock transport — the same hook order and short-circuit rules as the
+// generated Entity*Op code, but with no live server and no API-specific
+// fixtures. Feature instances are built via `config.makeFeature`, so only
+// features actually present in this SDK are exercised (see `hasFeature`).
 
 const { config, stdutil } = require('../..')
 
@@ -93,9 +92,8 @@ function makeClient(spec) {
 
   // One clean registry per client, as makeOptions gives a real one, so a value
   // a feature registers with cleanAdd is masked by every clean after it.
-  const derived = stdutil.makeOptions({
-    utility, options: { feature: { test: { active: true } } }, config: {},
-  }).__derived__
+  const regctx = { utility, options: { feature: { test: { active: true } } }, config: {} }
+  const derived = stdutil.makeOptions(regctx).__derived__
 
   const client = {
     _mode: spec.mode || 'test',
@@ -121,6 +119,7 @@ function makeClient(spec) {
       client,
       utility,
       options: client._options,
+      cleancfg: regctx.cleancfg,
       out: {},
       ctrl: over.ctrl || {},
       meta: {},

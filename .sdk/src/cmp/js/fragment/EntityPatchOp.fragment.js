@@ -27,6 +27,7 @@ class EntityOperation {
     } = utility
 
     let fres = undefined
+    let predone = false
 
     let ctx = makeContext({
       opname: 'patch',
@@ -78,6 +79,7 @@ class EntityOperation {
       }
 
 
+      predone = true
       // #PreDone-Hook
 
       if (null != ctx.result) {
@@ -96,14 +98,16 @@ class EntityOperation {
       // has just been absorbed into this instance and is reached through
       // data(). `done` still runs: it completes the pipeline and raises on
       // failure, and when throwing is disabled it hands back the error
-      // payload, which passes through unchanged. See AGENTS.md "Entity
-      // operations return ENTITIES".
+      // payload, which passes through unchanged.
       return (ctx.result && ctx.result.ok) ? this : out
     }
     catch (err) {
       // What a hook throws here must not escape the cleaning below.
       try {
-        // #PreUnexpected-Hook
+        // Once per operation: makeError fires it for its own error.
+        if (!ctx.unexpectedFired) {
+          // #PreUnexpected-Hook
+        }
       }
       catch (hookerr) {
         err = hookerr
@@ -116,6 +120,12 @@ class EntityOperation {
       }
       else {
         return undefined
+      }
+    }
+    finally {
+      // A refusal, a failed step or a throw left before PreDone.
+      if (!predone) {
+        await this._lateDone(ctx)
       }
     }
   }

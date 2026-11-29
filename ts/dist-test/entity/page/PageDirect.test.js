@@ -8,7 +8,7 @@ const node_assert_1 = __importDefault(require("node:assert"));
 const live_runner_1 = require("../../live-runner");
 const __1 = require("../../..");
 const utility_1 = require("../../utility");
-(0, utility_1.loadEnvLocal)(__dirname + '/../../../.env.local');
+(0, utility_1.loadEnvLocal)(__dirname + '/../../../../.env.local');
 (0, node_test_1.describe)('PageDirect', async () => {
     // Per-test live pacing. Delay is read from sdk-test-control.json's
     // `test.live.delayMs`; only sleeps when NOTION_TEST_LIVE=TRUE.
@@ -29,6 +29,11 @@ const utility_1 = require("../../utility");
         const setup = directSetup({ id: 'direct01' });
         if ((0, utility_1.maybeSkipControl)(t, 'direct', 'direct-load-page', setup.live))
             return;
+        if (setup.live && 'TRUE' === process.env.VOXGIG_GETONLY_GUARD && null == setup.idmap?.["page01"]) {
+            console.log("LIVE STEP {\"id\":\"direct-load-page\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs page01, which only POST /pages gives\"}");
+            t.skip("Live coverage incomplete: direct-load-page excluded (GET-only live run: needs page01, which only POST /pages gives)");
+            return;
+        }
         if ((0, utility_1.skipIfMissingIds)(t, setup, ["page01"], LIVE_STRICT))
             return;
         const { client, calls } = setup;

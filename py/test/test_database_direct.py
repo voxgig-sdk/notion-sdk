@@ -1,6 +1,7 @@
 # Database direct test
 
 import json
+import os
 import pytest
 
 from notion_sdk.utility.voxgig_struct import voxgig_struct as vs
@@ -29,11 +30,17 @@ class TestDatabaseDirect:
         if _skip:
             pytest.skip(_reason or "skipped via sdk-test-control.json")
             return
+        if setup["live"] and os.environ.get("VOXGIG_GETONLY_GUARD") == "TRUE" and setup["idmap"].get("database01") is None:
+            print("LIVE STEP {\"id\":\"direct-load-database\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs database01, which only POST /databases gives\"}")
+            pytest.skip("Live coverage incomplete: direct-load-database excluded (GET-only live run: needs database01, which only POST /databases gives)")
+
         if setup["live"]:
             for _live_key in ["database01"]:
                 if setup["idmap"].get(_live_key) is None:
                     runner.live_miss(LIVE_STRICT, f"Live test blocked: needs {_live_key} via NOTION_TEST_DATABASE_ENTID")
 
+        if setup["live"]:
+            runner.live_pace()
         client = setup["client"]
 
         params = {}

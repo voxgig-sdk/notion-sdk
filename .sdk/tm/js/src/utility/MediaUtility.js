@@ -14,6 +14,51 @@ function isJsonMedia(type) {
 }
 
 
+// A type whose body is text: none declared, text/*, or a structured text
+// format. A body of any other type is bytes, which no message quotes.
+function isTextMedia(type) {
+  const media = String(null == type ? '' : type).split(';')[0].trim().toLowerCase()
+  return '' === media || media.startsWith('text/') ||
+    /json|xml|html|javascript|ecmascript|yaml|urlencoded|graphql/.test(media)
+}
+
+
+// A response whose body is bytes: by the model, or by the type it declares.
+function isBinaryResponse(point, type) {
+  return true === point?.response?.binary || !isTextMedia(type)
+}
+
+
+// A header's value, from a map in any spelling or from a Headers object.
+function headerValue(headers, name) {
+  if ('function' === typeof headers?.get) {
+    return String(headers.get(name) ?? '')
+  }
+  for (const key of Object.keys(headers || {})) {
+    if (name === key.toLowerCase()) {
+      return String(headers[key])
+    }
+  }
+  return ''
+}
+
+
+// Every response type a point declares, in model order.
+function declaredMedia(point) {
+  const res = point && point.response
+  const alts = res && Array.isArray(res.alternatives) ? res.alternatives : []
+  return [res && res.media, ...alts.map((alt) => alt && alt.media)]
+    .filter((media) => 'string' === typeof media && '' !== media)
+}
+
+
+// The declared type a call names with ctrl.accept, in its declared spelling.
+function chosenMedia(point, accept) {
+  const want = String(accept).trim().toLowerCase()
+  return declaredMedia(point).find((media) => want === media.toLowerCase())
+}
+
+
 // The declared JSON type alone, else every declared type in the model's
 // order; nothing when no success response declares a body.
 function acceptOf(point) {
@@ -134,11 +179,16 @@ function isRawValue(value) {
 module.exports = {
   RAW_BODY,
   acceptOf,
+  chosenMedia,
+  declaredMedia,
+  headerValue,
+  isBinaryResponse,
   isJsonMedia,
   isJsonRequest,
   isRawRequest,
   isRawValue,
   isStream,
+  isTextMedia,
   mediaHeaders,
   rawBody,
   readStream,

@@ -5,9 +5,9 @@ module NotionUtilities
     point = ctx.point
     parts = []
     if point
-      p = VoxgigStruct.getprop(point, "parts")
+      p = NotionStruct.getprop(point, "parts")
       parts = p if p.is_a?(Array)
     end
-    VoxgigStruct.join(parts, "/", true)
+    NotionStruct.join(parts, "/", true)
   }
 end

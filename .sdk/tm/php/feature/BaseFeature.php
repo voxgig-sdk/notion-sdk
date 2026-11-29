@@ -27,6 +27,37 @@ class NotionBaseFeature
     public function get_active(): bool { return $this->active; }
 
     public function init(NotionContext $ctx, array $options): void {}
+
+    // Waits $ms as $sleep would, polling the call's signal; true when it
+    // cancelled.
+    protected function _wait(mixed $ms, mixed $sleep, array $fetchdef): bool
+    {
+        $signal = $fetchdef['signal'] ?? null;
+        if (NotionControl::cancelled($signal)) {
+            return true;
+        }
+        if (!is_numeric($ms) || $ms <= 0) {
+            return false;
+        }
+        if (is_callable($sleep)) {
+            $sleep($ms);
+        } else {
+            $end = microtime(true) + $ms / 1000.0;
+            while (!NotionControl::cancelled($signal)) {
+                $left = $end - microtime(true);
+                if ($left <= 0) {
+                    break;
+                }
+                usleep((int)(1000000 * (null === $signal ? $left : min($left, 0.01))));
+            }
+        }
+        return NotionControl::cancelled($signal);
+    }
+
+    protected function _aborted(NotionContext $ctx): mixed
+    {
+        return $ctx->make_error('request_aborted', 'request aborted');
+    }
     public function PostConstruct(NotionContext $ctx): void {}
     public function PostConstructEntity(NotionContext $ctx): void {}
     public function SetData(NotionContext $ctx): void {}

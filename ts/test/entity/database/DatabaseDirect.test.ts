@@ -20,7 +20,7 @@ import {
 } from '../../utility'
 
 
-loadEnvLocal(__dirname + '/../../../.env.local')
+loadEnvLocal(__dirname + '/../../../../.env.local')
 
 
 describe('DatabaseDirect', async () => {
@@ -43,6 +43,11 @@ describe('DatabaseDirect', async () => {
     if (liveScenariosActive()) { t.skip('Covered by live operation scenarios'); return }
     const setup = directSetup({ id: 'direct01' })
     if (maybeSkipControl(t, 'direct', 'direct-load-database', setup.live)) return
+    if (setup.live && 'TRUE' === process.env.VOXGIG_GETONLY_GUARD && null == setup.idmap?.["database01"]) {
+      console.log("LIVE STEP {\"id\":\"direct-load-database\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs database01, which only POST /databases gives\"}")
+      t.skip("Live coverage incomplete: direct-load-database excluded (GET-only live run: needs database01, which only POST /databases gives)")
+      return
+    }
     if (skipIfMissingIds(t, setup, ["database01"], LIVE_STRICT)) return
     const { client, calls } = setup
 

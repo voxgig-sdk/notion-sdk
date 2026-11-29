@@ -24,10 +24,31 @@ npm install ./notion-sdk/js
 ```
 
 
+### On Windows
+
+The Makefile's `publish` recipe runs Unix shell commands: on Windows, run
+it from Git Bash or WSL. Its other recipes call the toolchain
+directly and run from any shell, and each one names the command it runs.
+
+## Set up with a coding agent
+
+To add this SDK to a project with a coding agent, paste this prompt into
+the agent in that project:
+
+```text
+Add the Notion Pages and Databases API SDK for JavaScript to this project.
+Install it from the release tag at https://github.com/voxgig-sdk/notion-sdk/tags. Its test client is `NotionSDK.test()`.
+Write one test that builds the test client, which answers from an
+in-memory mock with no network or credentials, calls one entity
+operation and checks the result. Entity operations return the entity,
+not plain data. Run the test until it passes.
+Then show me how to build the live client with my API key.
+```
+
+
 ## Tutorial: your first API call
 
-This tutorial walks through creating a client, listing entities, and
-loading a specific record.
+This tutorial walks through creating a client and loading a specific record.
 
 
 ### Create a Client
@@ -51,8 +72,9 @@ console.log(database.data())
 
 ```js
 const created = await client.Database().create({
-  created_time: 'example_created_time',
-  last_edited_time: 'example_last_edited_time',
+  parent: {},
+  properties: {},
+  title: [],
 })
 console.log(created.data())
 ```
@@ -62,8 +84,8 @@ console.log(created.data())
 ```js
 const updated = await client.Database().update({
   id: 'database_id',
-  created_time: 'example_created_time',
-  last_edited_time: 'example_last_edited_time',
+  properties: {},
+  title: [],
 })
 console.log(updated.data())
 ```
@@ -161,7 +183,7 @@ Station failures surface through this SDK's own error path
 
 Entity operations reject on failure, so wrap them in `try` / `catch`:
 
-```ts
+```js
 try {
   const database = await client.Database().load({ id: "example_id" })
   console.log(database.data())
@@ -174,9 +196,9 @@ The low-level `direct()` method does **not** throw — it returns the
 result envelope. Branch on `ok`; on failure `status` holds the HTTP status
 (for error responses) and `err` holds the error:
 
-```ts
+```js
 const result = await client.direct({
-  path: '/api/resource/{id}',
+  path: '/databases/{id}',
   method: 'GET',
   params: { id: 'example_id' },
 })
@@ -195,7 +217,7 @@ For endpoints not covered by entity methods:
 
 ```js
 const result = await client.direct({
-  path: '/api/resource/{id}',
+  path: '/databases/{id}',
   method: 'GET',
   params: { id: 'example' },
 })
@@ -210,8 +232,8 @@ if (result.ok) {
 
 ```js
 const fetchdef = await client.prepare({
-  path: '/api/resource/{id}',
-  method: 'DELETE',
+  path: '/databases/{id}',
+  method: 'GET',
   params: { id: 'example' },
 })
 
@@ -257,22 +279,27 @@ console.log(data.id)
 
 ### Add custom middleware
 
-Pass features via the `extend` option:
+Pass features via the `extend` option. A feature is an object with a
+`name`, an `init` method, and a method named after each pipeline stage it
+hooks. It is installed, and its hooks fire, only while it is active:
+`feature.<name>.active` decides, and where the options do not set it, the
+object's own `active` flag does:
 
 ```js
 const logger = {
-  hooks: {
-    PreRequest: (ctx) => {
-      console.log('Requesting:', ctx.spec.method, ctx.spec.path)
-    },
-    PreResponse: (ctx) => {
-      console.log('Status:', ctx.out.request?.status)
-    },
+  name: 'logger',
+  init() {},
+  PreRequest(ctx) {
+    console.log('Requesting:', ctx.spec.method, ctx.spec.path)
+  },
+  PreResponse(ctx) {
+    console.log('Status:', ctx.out.request?.status)
   },
 }
 
 const client = new NotionSDK({
   apikey: '...',
+  feature: { logger: { active: true } },
   extend: [logger],
 })
 ```
@@ -285,6 +312,10 @@ Create a `.env.local` file at the project root:
 NOTION_TEST_LIVE=TRUE
 NOTION_APIKEY=<your-key>
 ```
+
+Each entity's tests also read `NOTION_TEST_<ENTITY>_ENTID`, with the
+entity's name in capitals: a JSON object of the ids of existing records, for
+the tests that do not create their own.
 
 Then run:
 
@@ -309,8 +340,11 @@ new NotionSDK(options?)
 | `base` | `string` | Base URL of the API server. |
 | `prefix` | `string` | URL path prefix prepended to all requests. |
 | `suffix` | `string` | URL path suffix appended to all requests. |
-| `feature` | `object` | Feature activation flags (e.g. `{ test: { active: true } }`). |
+| `headers` | `object` | Headers sent with every request. |
+| `feature` | `object` | Feature activation flags. |
 | `extend` | `Feature[]` | Additional feature instances to load. |
+| `system` | `object` | System overrides, such as a custom fetch function. |
+| `tls` | `object` | Trust for the transport's TLS: `fingerprint`, the server certificate's SHA-256, bare or colon-paired, or `ca`, a PEM trusted as the authority. Verification stays on. |
 
 #### Methods
 
@@ -400,9 +434,9 @@ The `prepare()` method returns:
 | `properties` |  |
 | `title` |  |
 
-Operations: create, load, update.
+Operations: load, create, update.
 
-API path: `/databases`
+API path: `/databases/{id}`
 
 #### Page
 
@@ -416,9 +450,9 @@ API path: `/databases`
 | `parent` |  |
 | `properties` |  |
 
-Operations: create, load, update.
+Operations: load, create, update.
 
-API path: `/pages`
+API path: `/pages/{id}`
 
 
 
@@ -433,8 +467,8 @@ Create an instance: `const database = client.Database()`
 
 | Method | Description |
 | --- | --- |
-| `create(data)` | Create a new entity with the given data. |
 | `load(match)` | Load a single entity by match criteria. |
+| `create(data)` | Create a new entity with the given data. |
 | `update(data)` | Update an existing entity. |
 
 #### Fields
@@ -451,14 +485,17 @@ Create an instance: `const database = client.Database()`
 
 #### Example: Load
 
-```ts
+```js
 const database = await client.Database().load({ id: 'database_id' })
 ```
 
 #### Example: Create
 
-```ts
+```js
 const database = await client.Database().create({
+  parent: {},
+  properties: {},
+  title: [],
 })
 ```
 
@@ -471,8 +508,8 @@ Create an instance: `const page = client.Page()`
 
 | Method | Description |
 | --- | --- |
-| `create(data)` | Create a new entity with the given data. |
 | `load(match)` | Load a single entity by match criteria. |
+| `create(data)` | Create a new entity with the given data. |
 | `update(data)` | Update an existing entity. |
 
 #### Fields
@@ -489,25 +526,26 @@ Create an instance: `const page = client.Page()`
 
 #### Example: Load
 
-```ts
+```js
 const page = await client.Page().load({ id: 'page_id' })
 ```
 
 #### Example: Create
 
-```ts
+```js
 const page = await client.Page().create({
+  parent: {},
+  properties: {},
 })
 ```
 
 ## Features
 
-This SDK ships 9 optional features. Each is **inactive until you
-switch it on**, so an SDK you have not configured behaves exactly as if none of
-them existed — no retries, no cache, no logging, no measurable overhead.
+This SDK ships 9 optional features.
+Each is **inactive until you switch it on**, so an SDK you have not
+configured behaves exactly as if none of them existed, with no measurable overhead.
 
-Activate a feature by name in the client options, alongside the options shown
-above:
+Activate a feature by name in the `feature` client option:
 
 | Feature | What it does |
 |---|---|
@@ -536,6 +574,11 @@ Debug capture.
 | `max` | `100` |
 | `redact` | `['authorization', 'cookie', 'set-cookie', 'api-key', 'apikey', 'x-api-key', 'idempotency-key']` |
 
+| Option | Type |
+|---|---|
+| `now` | function |
+| `onEntry` | function |
+
 Set `feature.debug.active` to enable it, then override any of the options above.
 
 ### idempotency
@@ -549,6 +592,10 @@ Idempotency.
 | `methods` | `['POST', 'PUT', 'PATCH', 'DELETE']` |
 | `ops` | `['create', 'update', 'remove']` |
 
+| Option | Type |
+|---|---|
+| `keygen` | function |
+
 Set `feature.idempotency.active` to enable it, then override any of the options above.
 
 ### metrics
@@ -558,6 +605,11 @@ Metrics.
 | Option | Default |
 |---|---|
 | `active` | `false` |
+
+| Option | Type |
+|---|---|
+| `now` | function |
+| `sink` | function |
 
 Set `feature.metrics.active` to enable it, then override any of the options above.
 
@@ -572,8 +624,14 @@ Paging.
 | `cursorParam` | `'cursor'` |
 | `firstVar` | `'first'` |
 | `limitParam` | `'limit'` |
+| `next` | `'auto'` |
 | `pageParam` | `'page'` |
 | `startPage` | `1` |
+
+| Option | Type |
+|---|---|
+| `limit` | number |
+| `ops` | list |
 
 Set `feature.paging.active` to enable it, then override any of the options above.
 
@@ -584,8 +642,13 @@ Rate limiting.
 | Option | Default |
 |---|---|
 | `active` | `false` |
-| `burst` | `5` |
 | `rate` | `5` |
+
+| Option | Type |
+|---|---|
+| `burst` | number |
+| `now` | function |
+| `sleep` | function |
 
 Set `feature.ratelimit.active` to enable it, then override any of the options above.
 
@@ -605,6 +668,11 @@ Retry.
 | `minDelay` | `50` |
 | `retries` | `2` |
 | `statuses` | `[408, 425, 429, 500, 502, 503, 504]` |
+
+| Option | Type |
+|---|---|
+| `jitter` | boolean |
+| `sleep` | function |
 
 Set `feature.retry.active` to enable it, then override any of the options above.
 
@@ -641,6 +709,11 @@ Test transport.
 |---|---|
 | `active` | `false` |
 
+| Option | Type |
+|---|---|
+| `entity` | map |
+| `net` | map |
+
 Set `feature.test.active` to enable it, then override any of the options above.
 
 ### timeout
@@ -651,6 +724,12 @@ Timeout.
 |---|---|
 | `active` | `false` |
 | `ms` | `30000` |
+
+| Option | Type |
+|---|---|
+| `clearTimer` | function |
+| `now` | function |
+| `setTimer` | function |
 
 Set `feature.timeout.active` to enable it, then override any of the options above.
 
@@ -674,16 +753,12 @@ feature hook before executing:
 PrePoint → PreSpec → PreRequest → PreResponse → PreResult → PreDone
 ```
 
-- **PrePoint**: Resolves which API endpoint to call based on the
-  operation name and entity configuration.
-- **PreSpec**: Builds the HTTP spec — URL, method, headers, body —
-  from the resolved point and the caller's parameters.
-- **PreRequest**: Sends the HTTP request. Features can intercept here
-  to replace the transport (as TestFeature does with mocks).
+- **PrePoint**: Resolves which API endpoint to call based on the operation name and entity configuration.
+- **PreSpec**: Builds the HTTP spec — URL, method, headers, body — from the resolved point and the caller's parameters.
+- **PreRequest**: Sends the HTTP request. Features can intercept here to replace the transport.
 - **PreResponse**: Parses the raw HTTP response.
 - **PreResult**: Extracts the business data from the parsed response.
-- **PreDone**: Final stage before returning to the caller. Entity
-  state (match, data) is updated here.
+- **PreDone**: Final stage before returning to the caller. Entity state (match, data) is updated here.
 
 If any stage errors, the pipeline short-circuits and the error surfaces
 to the caller — see [Error handling](#error-handling) for how that looks
@@ -692,8 +767,11 @@ in this language.
 ### Features and hooks
 
 Features are the extension mechanism. A feature is an object with a
-`hooks` map. Each hook key is a pipeline stage name, and the value is
-a function that receives the context.
+`name`, an `init` method, and a method named after each pipeline stage
+it hooks; each method receives the context. A feature passed in `extend`
+is installed, and its hooks fire, only while it is active:
+`feature.<name>.active` decides, and where the options do not set it, the
+feature's own `active` flag does.
 
 The SDK ships with built-in features:
 
@@ -717,7 +795,7 @@ notion/
 ├── src/
 │   ├── NotionSDK.js        # Main SDK class
 │   ├── entity/             # Entity implementations
-│   ├── feature/            # Built-in features (Base, Test, Log)
+│   ├── feature/            # Feature implementations
 │   └── utility/            # Utility functions
 └── test/                   # Test suites
 ```
@@ -734,7 +812,7 @@ Entity instances are stateful. After a successful `load`, the entity
 stores the returned data and match criteria internally. Subsequent
 calls on the same instance can rely on this state.
 
-```ts
+```js
 const database = client.Database()
 await database.load({ id: "example_id" })
 
@@ -748,7 +826,8 @@ but no stored state.
 ### Direct vs entity access
 
 The entity interface handles URL construction, parameter placement,
-and response parsing automatically. Use it for standard CRUD operations.
+and response parsing automatically. Use it for the operations each
+entity declares.
 
 The `direct` method gives full control over the HTTP request. Use it
 for non-standard endpoints, bulk operations, or any path not modelled

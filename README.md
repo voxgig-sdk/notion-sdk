@@ -10,7 +10,7 @@ This is an unofficial SDK for the Notion Pages and Databases public API, generat
 
 Learn more about Voxgig SDKs at [voxgig.com/sdk](https://voxgig.com/sdk/).
 
-> TypeScript, Python, PHP, Golang, Ruby, Lua, C, JavaScript SDKs, a CLI with an interactive REPL, and an MCP server for AI agents — all generated from one OpenAPI spec by [@voxgig/sdkgen](https://github.com/voxgig/sdkgen).
+> TypeScript, Python, PHP, Go, Ruby, Lua, C, JavaScript SDKs, a CLI with an interactive REPL, and an MCP server for AI agents — all generated from one OpenAPI spec by [@voxgig/sdkgen](https://github.com/voxgig/sdkgen).
 
 > **Features:** `debug`, `idempotency`, `metrics`, `paging`, `ratelimit`, `retry`, `station`, `test`, `timeout` — opt-in,
 > inactive until switched on, and configured per client. See the Features
@@ -24,7 +24,7 @@ call directly, instead of assembling URL paths and query strings. Entities are
 support (`load`, `create`, `update`):
 
 ```ts
-const client = new NotionSDK()
+const client = new NotionSDK({ apikey: '...' })
 const database = await client.Database().load({ id: "example_id" })
 ```
 
@@ -45,7 +45,7 @@ network, and no credentials:
 const client = NotionSDK.test({
   entity: {
     database: {
-      test01: { id: 'test01' },
+      test01: { id: 'test01', parent: {}, properties: {}, title: [] },
     },
   },
 })
@@ -72,7 +72,7 @@ $client = NotionSDK::test([
 $database = $client->Database()->load(["id" => "test01"]);
 ```
 
-### Golang
+### Go
 
 ```go
 client := sdk.Test()
@@ -128,13 +128,13 @@ console.log(database.data())
 | TypeScript | `@voxgig-sdk/notion-sdk` | publish pending — [install from source](ts/README.md#install) |
 | Python | `voxgig-sdk-notion-sdk` | publish pending — [install from source](py/README.md#install) |
 | PHP | `voxgig-sdk/notion-sdk` | publish pending — [install from source](php/README.md#install) |
-| Golang | `github.com/voxgig-sdk/notion-sdk/go` | `go get github.com/voxgig-sdk/notion-sdk/go@latest` |
+| Go | `github.com/voxgig-sdk/notion-sdk/go` | `go get github.com/voxgig-sdk/notion-sdk/go@latest` |
 | Ruby | `voxgig-sdk-notion-sdk` | publish pending — [install from source](rb/README.md#install) |
 | Lua | `voxgig-sdk-notion-sdk` | publish pending — [install from source](lua/README.md#install) |
-| C | `voxgig-sdk-notion-sdk` | publish pending — [install from source](c/README.md#install) |
+| C | `voxgig-sdk-notion-sdk` | build from source — [c/README.md](c/README.md) |
 | JavaScript | `@voxgig-sdk/notion-sdk-js` | publish pending — [install from source](js/README.md#install) |
-| Go CLI | `github.com/voxgig-sdk/notion-sdk/go-cli` | build from source — [go-cli/README.md](go-cli/README.md) |
-| Go MCP server | `github.com/voxgig-sdk/notion-sdk/go-mcp` | build from source — [go-mcp/README.md](go-mcp/README.md) |
+| Go CLI | `github.com/voxgig-sdk/notion-sdk/go-cli` | `go install github.com/voxgig-sdk/notion-sdk/go-cli@latest` |
+| Go MCP server | `github.com/voxgig-sdk/notion-sdk/go-mcp` | `go install github.com/voxgig-sdk/notion-sdk/go-mcp@latest` |
 
 ## Quickstart
 
@@ -156,11 +156,35 @@ console.log(database.data())
 
 See the [TypeScript README](ts/README.md) for the full guide.
 
+
+## Set up with a coding agent
+
+To add this SDK to a project with a coding agent, paste this prompt into
+the agent in that project:
+
+```text
+Add the Notion Pages and Databases API SDK to this project, in the project's own language:
+- TypeScript: install it from the release tag; the test client is `NotionSDK.test()`.
+- Python: install it from the release tag; the test client is `NotionSDK.test()`.
+- PHP: install it from the release tag; the test client is `NotionSDK::test()`.
+- Go: install it with `go get github.com/voxgig-sdk/notion-sdk/go@latest`; the test client is `sdk.Test()`.
+- Ruby: install it from the release tag; the test client is `NotionSDK.test`.
+- Lua: install it from the release tag; the test client is `sdk.test()`.
+- C: install it from the release tag; the test client is `test_sdk(NULL, NULL)`.
+- JavaScript: install it from the release tag; the test client is `NotionSDK.test()`.
+The release tags are at https://github.com/voxgig-sdk/notion-sdk/tags.
+Write one test that builds the test client, which answers from an
+in-memory mock with no network or credentials, calls one entity
+operation and checks the result. Entity operations return the entity,
+not plain data. Run the test until it passes.
+Then show me how to build the live client with my API key.
+```
+
 ## Surfaces
 
 | Surface | Path |
 | --- | --- |
-| **SDK** (TypeScript, Python, PHP, Golang, Ruby, Lua, C, JavaScript) | `ts/` `py/` `php/` `go/` `rb/` `lua/` `c/` `js/` |
+| **SDK** (TypeScript, Python, PHP, Go, Ruby, Lua, C, JavaScript) | `ts/` `py/` `php/` `go/` `rb/` `lua/` `c/` `js/` |
 | **CLI** | `go-cli/` |
 | **MCP server** | `go-mcp/` |
 
@@ -168,11 +192,11 @@ See the [TypeScript README](ts/README.md) for the full guide.
 
 The generated MCP server exposes this SDK's load operations as
 [MCP](https://modelcontextprotocol.io) tools that Claude, Cursor or Cline
-can call directly. It only reads: create, update, patch and remove become tools when the SDK's model sets
+can call directly. It only reads: create and update become tools when the SDK's model sets
 `main: kit: target: 'go-mcp': tool: write: true`. Build and register it:
 
 ```bash
-cd go-mcp && go build -o notion-mcp .
+cd go-mcp && make build          # -> dist/<os>-<arch>/notion-mcp
 ```
 
 Then add it to your agent's MCP config (Claude Desktop, Cursor, etc.):
@@ -193,8 +217,8 @@ The API exposes 2 entities:
 
 | Entity | Description | API path |
 | --- | --- | --- |
-| **Database** | The Database entity (create, load, update). | `/databases/{id}` |
-| **Page** | The Page entity (create, load, update). | `/pages/{id}` |
+| **Database** | The Database entity (load, create, update). | `/databases/{id}` |
+| **Page** | The Page entity (load, create, update). | `/pages/{id}` |
 
 The operations available across these entities are **load**, **create**, **update** — see each entity's
 own list above for exactly which it supports.
@@ -233,14 +257,17 @@ $database = $client->Database()->load(["id" => "example_id"]);
 print_r($database->data_get());
 ```
 
-### Golang
+### Go
 
 ```go
 import sdk "github.com/voxgig-sdk/notion-sdk/go"
 
-client := sdk.NewNotionSDK(map[string]any{
+client, err := sdk.NewNotionSDK(map[string]any{
     "apikey": os.Getenv("NOTION_APIKEY"),
 })
+if err != nil {
+    panic(err)
+}
 
 // Load a specific database (returns the entity; err is non-nil on failure)
 database, err := client.Database(nil).Load(map[string]any{"id": "example_id"}, nil)
@@ -285,11 +312,17 @@ print(json.encode(database:data_get()))
 ### C
 
 ```c
+#include <stdio.h>
+#include <stdlib.h>
 #include "core/api.h"
 
-NotionSDK* client = notion_sdk_new(cmap(1,
-    "apikey", v_str(getenv("NOTION_APIKEY"))));
 PNError* err = NULL;
+NotionSDK* client = notion_sdk_new(cmap(1,
+    "apikey", v_str(getenv("NOTION_APIKEY"))), &err);
+if (NULL == client) {
+    fprintf(stderr, "%s\n", err->msg);
+    exit(1);
+}
 
 
 Entity* database = notion_database(client, NULL);
@@ -335,7 +368,7 @@ When the entity interface does not cover an endpoint, use `direct`:
 **TypeScript:**
 ```ts
 const result = await client.direct({
-  path: '/api/resource/{id}',
+  path: '/databases/{id}',
   method: 'GET',
   params: { id: 'example' },
 })
@@ -347,7 +380,7 @@ if (result.ok) {
 **Python:**
 ```python
 result = client.direct({
-    "path": "/api/resource/{id}",
+    "path": "/databases/{id}",
     "method": "GET",
     "params": {"id": "example"},
 })
@@ -356,7 +389,7 @@ result = client.direct({
 **PHP:**
 ```php
 $result = $client->direct([
-    "path" => "/api/resource/{id}",
+    "path" => "/databases/{id}",
     "method" => "GET",
     "params" => ["id" => "example"],
 ]);
@@ -365,7 +398,7 @@ $result = $client->direct([
 **Go:**
 ```go
 result, err := client.Direct(map[string]any{
-    "path":   "/api/resource/{id}",
+    "path":   "/databases/{id}",
     "method": "GET",
     "params": map[string]any{"id": "example"},
 })
@@ -378,7 +411,7 @@ fmt.Println(result)
 **Ruby:**
 ```ruby
 result = client.direct({
-  "path" => "/api/resource/{id}",
+  "path" => "/databases/{id}",
   "method" => "GET",
   "params" => { "id" => "example" },
 })
@@ -387,7 +420,7 @@ result = client.direct({
 **Lua:**
 ```lua
 local result, err = client:direct({
-  path = "/api/resource/{id}",
+  path = "/databases/{id}",
   method = "GET",
   params = { id = "example" },
 })
@@ -397,7 +430,7 @@ local result, err = client:direct({
 ```c
 PNError* err = NULL;
 voxgig_value* result = sdk_direct(client, cmap(3,
-    "path", v_str("/api/resource/{id}"),
+    "path", v_str("/databases/{id}"),
     "method", v_str("GET"),
     "params", cmap(1, "id", v_str("example"))), &err);
 ```
@@ -405,7 +438,7 @@ voxgig_value* result = sdk_direct(client, cmap(3,
 **JavaScript:**
 ```js
 const result = await client.direct({
-  path: '/api/resource/{id}',
+  path: '/databases/{id}',
   method: 'GET',
   params: { id: 'example' },
 })
@@ -419,15 +452,16 @@ if (result.ok) {
 > Everyday use only needs the sections above. This explains the internals
 > behind every call — relevant when writing custom features.
 
-Every SDK call runs the same five-stage pipeline:
+Every entity operation runs the same six-stage pipeline:
 
-1. **Point** — resolve the API endpoint from the operation definition.
-2. **Spec** — build the HTTP specification (URL, method, headers, body).
-3. **Request** — send the HTTP request.
-4. **Response** — receive and parse the response.
-5. **Result** — extract the result data for the caller.
+1. **Point** — Resolves which API endpoint to call based on the operation name and entity configuration.
+2. **Spec** — Builds the HTTP spec — URL, method, headers, body — from the resolved point and the caller's parameters.
+3. **Request** — Sends the HTTP request. Features can intercept here to replace the transport.
+4. **Response** — Parses the raw HTTP response.
+5. **Result** — Extracts the business data from the parsed response.
+6. **Done** — Final stage before returning to the caller. Entity state (match, data) is updated here.
 
-A feature hook fires at each stage (e.g. `PrePoint`, `PreSpec`,
+A feature hook fires before each stage (e.g. `PrePoint`, `PreSpec`,
 `PreRequest`), so features can inspect or modify the pipeline without
 forking the SDK.
 
@@ -452,9 +486,9 @@ Pass custom features via the `extend` option at construction time.
 This repository contains its own generator (`.sdk/`), so the SDK is
 customizable without forking any upstream tool:
 
-- **The model** (`.sdk/model/`) declares everything this project owns:
-  package names, versions, active features, per-target settings. It is
-  written in [aontu](https://aontu.dev), a JSON-based
+- **The model** (`.sdk/model/`) is what generation reads: the API's
+  entities and operations, the targets, the features, and this project's
+  own settings. It is written in [aontu](https://aontu.dev), a JSON-based
   specification language designed for building ontologies: easy to edit
   by hand, and files unify rather than override, so small declarations
   compose into one model. Regeneration re-reads it every time.
@@ -464,13 +498,43 @@ customizable without forking any upstream tool:
 - **Regeneration overwrites.** Each run rewrites every generated file from
   the model, the templates and the components, so an edit made to
   generated output is lost. Say what this project needs in its own model
-  (`.sdk/model/sdk.aontu`), or extend a target with a component of its
+  (`.sdk/model/project.aontu`), or extend a target with a component of its
   own in `.sdk/src/cmp/<target>/`, registered with `registerComponent`,
   which `voxgig-sdkgen doctor` reports as an addition rather than drift.
-- **Custom features and entire custom targets** arrive through sdkgen
-  packages (`voxgig-sdkgen package add`), on the same rails as the
-  bundled languages, and `voxgig-sdkgen doctor` reports any drift from
-  what a resync would write.
+- **Customise in `.sdk`.** Edit the templates and components first. When
+  they cannot express a change, write a feature of this project's own, or
+  an entire custom target, in `.sdk/model/`, `.sdk/tm/` and
+  `.sdk/src/cmp/`, and add it by name (`voxgig-sdkgen feature add`,
+  `voxgig-sdkgen target add`). An add merges toolchain updates into the
+  edited copies, and `voxgig-sdkgen doctor` reports any drift from what a
+  resync would write.
+
+### Project map
+
+| Path | What it holds | Edit it? |
+| --- | --- | --- |
+| `.sdk/model/project.aontu` | This project's own decisions: package names, versions, features and per-target settings | Yes. The scaffold writes it once and never again. |
+| `.sdk/model/text.aontu` | The README wording, in `main.kit.text`: the tagline, the summary and the entity descriptions | Yes. The scaffold writes it once and never again. |
+| `.sdk/model/guide/guide.aontu` | How the spec's paths map onto entities and operations | Yes. The scaffold writes it once and never again. |
+| `.sdk/model/`, the rest | The API model built from the spec, and the target and feature definitions | Not by hand. Generation, `target add` and a new scaffold run rewrite it, apart from a feature or target this project defines itself. |
+| `.sdk/def/` | The OpenAPI spec | Replace it when the API changes. Generation rebuilds the model from it. |
+| `.sdk/src/cmp/<target>/`, `.sdk/tm/<target>/` | The components and templates that generate each target | Yes. They are this project's copies, and `target add` merges toolchain updates into your edits. |
+| `.sdk/test/` | The shared test cases the generated tests run | No. |
+| `<target>/`, such as `ts/` | One generated SDK per target, with its own tests | No. Generation overwrites it. |
+| `README.md`, `LICENSE`, `Makefile` and the other root files | The repository's generated files | No. Generation overwrites them. |
+
+### Common commands
+
+Run these from `.sdk/`:
+
+```bash
+npm run generate               # regenerate every target from the model
+npm run add-target <target>    # add a target, or resync one after an sdkgen update
+npm run add-feature <feature>  # add a feature to every target
+npx voxgig-sdkgen doctor       # report where .sdk/ differs from what a resync writes
+```
+
+In an SDK directory, `make test` runs that SDK's tests.
 
 How-to: [customize and propagate templates](https://github.com/voxgig/sdkgen/blob/main/docs/how-to/customize-and-propagate-templates.md).
 The full story: [voxgig.com/sdk/custom](https://voxgig.com/sdk/custom).
@@ -480,7 +544,7 @@ The full story: [voxgig.com/sdk/custom](https://voxgig.com/sdk/custom).
 - [TypeScript](ts/README.md)
 - [Python](py/README.md)
 - [PHP](php/README.md)
-- [Golang](go/README.md)
+- [Go](go/README.md)
 - [Ruby](rb/README.md)
 - [Lua](lua/README.md)
 - [C](c/README.md)

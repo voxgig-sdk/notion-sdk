@@ -30,6 +30,11 @@ func TestPageDirect(t *testing.T) {
 			t.Skip(_reason)
 			return
 		}
+		if setup.live && os.Getenv("VOXGIG_GETONLY_GUARD") == "TRUE" && setup.idmap["page01"] == nil {
+			t.Log("LIVE STEP {\"id\":\"direct-load-page\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs page01, which only POST /pages gives\"}")
+			t.Skip("Live coverage incomplete: direct-load-page excluded (GET-only live run: needs page01, which only POST /pages gives)")
+			return
+		}
 		if setup.live {
 			for _, _liveKey := range []string{"page01"} {
 				if v := setup.idmap[_liveKey]; v == nil {
@@ -37,6 +42,9 @@ func TestPageDirect(t *testing.T) {
 					return
 				}
 			}
+		}
+		if setup.live {
+			livePace()
 		}
 		client := setup.client
 
@@ -137,7 +145,7 @@ func pageDirectSetup(mockres any) *pageDirectSetupResult {
 		} {
 			mergedOpts[k] = v
 		}
-		client := sdk.NewNotionSDK(mergedOpts)
+		client := newClient(mergedOpts)
 
 		idmap := map[string]any{}
 		if entidRaw, ok := env["NOTION_TEST_PAGE_ENTID"]; ok {
@@ -166,7 +174,7 @@ func pageDirectSetup(mockres any) *pageDirectSetupResult {
 		}, nil
 	}
 
-	client := sdk.NewNotionSDK(map[string]any{
+	client := newClient(map[string]any{
 		"base": "http://localhost:8080",
 		"system": map[string]any{
 			"fetch": (func(string, map[string]any) (map[string]any, error))(mockFetch),

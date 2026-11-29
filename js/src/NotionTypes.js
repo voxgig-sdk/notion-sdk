@@ -24,22 +24,14 @@
 
 /**
  * @typedef {Object} DatabaseCreateData
- * @property {string} [created_time]
- * @property {string} [id]
- * @property {string} [last_edited_time]
- * @property {string} [object]
- * @property {Object} [parent]
- * @property {Object} [properties]
- * @property {Array} [title]
+ * @property {Object} parent
+ * @property {Object} properties
+ * @property {Array} title
  */
 
 /**
  * @typedef {Object} DatabaseUpdateData
  * @property {string} id
- * @property {string} [created_time]
- * @property {string} [last_edited_time]
- * @property {string} [object]
- * @property {Object} [parent]
  * @property {Object} [properties]
  * @property {Array} [title]
  */
@@ -62,23 +54,14 @@
 
 /**
  * @typedef {Object} PageCreateData
- * @property {boolean} [archived]
- * @property {string} [created_time]
- * @property {string} [id]
- * @property {string} [last_edited_time]
- * @property {string} [object]
- * @property {Object} [parent]
- * @property {Object} [properties]
+ * @property {Object} parent
+ * @property {Object} properties
  */
 
 /**
  * @typedef {Object} PageUpdateData
  * @property {string} id
  * @property {boolean} [archived]
- * @property {string} [created_time]
- * @property {string} [last_edited_time]
- * @property {string} [object]
- * @property {Object} [parent]
  * @property {Object} [properties]
  */
 

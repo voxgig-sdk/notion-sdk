@@ -10,7 +10,7 @@ import (
 )
 
 func registerSDKWords(r *eng.Registry, client *sdk.NotionSDK) {
-	for _, op := range []string{"list", "load", "update"} {
+	for _, op := range []string{"load", "update"} {
 		op := op
 		single := eng.Signature{
 			Args:      []*eng.Type{eng.TAtom},
@@ -58,8 +58,6 @@ func runOp(client *sdk.NotionSDK, op string, query *eng.Value, entityAtom eng.Va
 
 	var result any
 	switch op {
-	case "list":
-		result, err = ent.List(arg, nil)
 	case "load":
 		result, err = ent.Load(arg, nil)
 	case "update":
@@ -75,7 +73,7 @@ func runOp(client *sdk.NotionSDK, op string, query *eng.Value, entityAtom eng.Va
 
 // entityFor dispatches on the lowercase entity name. The generator
 // emits one `case "<name>":` per entity defined in the SDK model.
-func entityFor(client *sdk.NotionSDK, name string) (sdk.NotionEntity, error) {
+func entityFor(client *sdk.NotionSDK, name string) (sdk.NotionEntityBase, error) {
 	switch strings.ToLower(name) {
 	case "database":
 		return client.Database(nil), nil

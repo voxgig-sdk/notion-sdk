@@ -15,14 +15,17 @@ class NotionContext
   OPMAP_LOCK = Mutex.new
 
   attr_accessor :id, :out, :client, :utility, :ctrl, :meta, :config,
-                :entopts, :options, :entity, :shared, :opmap,
+                :entopts, :options, :cleancfg, :entity, :shared, :opmap,
                 :data, :reqdata, :match, :reqmatch, :point,
-                :spec, :result, :response, :op
+                :spec, :result, :response, :op, :unexpected_fired
 
   def initialize(ctxmap = {}, basectx = nil)
     ctxmap ||= {}
     @id = "C#{rand(10000000..99999999)}"
     @out = {}
+    # Set by make_error as it fires PreUnexpected, which fires once per
+    # operation.
+    @unexpected_fired = false
 
     @client = NotionHelpers.get_ctx_prop(ctxmap, "client") || basectx&.client
     @utility = NotionHelpers.get_ctx_prop(ctxmap, "utility") || basectx&.utility
@@ -34,6 +37,8 @@ class NotionContext
       @ctrl.explain = ctrl_raw["explain"] if ctrl_raw["explain"].is_a?(Hash)
       @ctrl.actor = ctrl_raw["actor"] if ctrl_raw.key?("actor")
       @ctrl.paging = ctrl_raw["paging"] if ctrl_raw["paging"].is_a?(Hash)
+      @ctrl.signal = ctrl_raw["signal"] if ctrl_raw.key?("signal")
+      @ctrl.accept = ctrl_raw["accept"] if ctrl_raw["accept"].is_a?(String)
     elsif basectx&.ctrl && NotionHelpers.get_ctx_prop(ctxmap, "opname").nil?
       @ctrl = basectx.ctrl
     end
@@ -49,6 +54,9 @@ class NotionContext
 
     o = NotionHelpers.get_ctx_prop(ctxmap, "options")
     @options = o.is_a?(Hash) ? o : basectx&.options
+
+    # The clean registry, beside the options rather than in them.
+    @cleancfg = NotionHelpers.get_ctx_prop(ctxmap, "cleancfg") || basectx&.cleancfg
 
     e = NotionHelpers.get_ctx_prop(ctxmap, "entity")
     @entity = e || basectx&.entity
@@ -91,13 +99,13 @@ class NotionContext
     return cached if cached
     return NotionOperation.new({}) if opname.empty?
 
-    opcfg = VoxgigStruct.getpath(@config, "entity.#{entname}.op.#{opname}")
+    opcfg = NotionStruct.getpath(@config, "entity.#{entname}.op.#{opname}")
 
     input = (opname == "update" || opname == "create" || opname == "patch") ? "data" : "match"
 
     points = []
     if opcfg.is_a?(Hash)
-      t = VoxgigStruct.getprop(opcfg, "points")
+      t = NotionStruct.getprop(opcfg, "points")
       points = t if t.is_a?(Array)
     end
 
@@ -112,7 +120,7 @@ class NotionContext
   end
 
   def make_error(code, msg)
-    NotionError.new(code, msg, self)
+    NotionError.new(msg, code: code, ctx: self)
   end
 
   # The serialised context leaves the pipeline (a logger, an error dump), so
@@ -136,7 +144,7 @@ class NotionContext
   end
 
   def to_s
-    "Context " + VoxgigStruct.jsonify(to_h)
+    "Context " + NotionStruct.jsonify(to_h)
   end
 
   def inspect

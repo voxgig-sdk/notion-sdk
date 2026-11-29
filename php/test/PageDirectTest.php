@@ -30,12 +30,19 @@ class PageDirectTest extends TestCase
             $this->markTestSkipped($_reason ?? "skipped via sdk-test-control.json");
             return;
         }
+        if (!empty($setup["live"]) && getenv('VOXGIG_GETONLY_GUARD') === "TRUE" && null === ($setup["idmap"]['page01'] ?? null)) {
+            fwrite(STDOUT, 'LIVE STEP {"id":"direct-load-page","state":"excluded","attempted":false,"reason":"GET-only live run: needs page01, which only POST /pages gives"}' . "\n");
+            $this->markTestSkipped('Live coverage incomplete: direct-load-page excluded (GET-only live run: needs page01, which only POST /pages gives)');
+        }
         if ($setup["live"]) {
             foreach (["page01"] as $_liveKey) {
                 if (null === ($setup["idmap"][$_liveKey] ?? null)) {
                     Runner::live_miss(self::LIVE_STRICT, "Live test blocked: needs " . $_liveKey . " via NOTION_TEST_PAGE_ENTID");
                 }
             }
+        }
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
         }
         $client = $setup["client"];
 

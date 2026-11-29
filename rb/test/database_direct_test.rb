@@ -24,6 +24,10 @@ class DatabaseDirectTest < Minitest::Test
       skip(_reason || "skipped via sdk-test-control.json")
       return
     end
+    if setup[:live] && ENV["VOXGIG_GETONLY_GUARD"] == "TRUE" && setup[:idmap]["database01"].nil?
+      puts "LIVE STEP {\"id\":\"direct-load-database\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs database01, which only POST /databases gives\"}"
+      skip("Live coverage incomplete: direct-load-database excluded (GET-only live run: needs database01, which only POST /databases gives)")
+    end
     if setup[:live]
       ["database01"].each do |_live_key|
         if setup[:idmap][_live_key].nil?
@@ -31,6 +35,7 @@ class DatabaseDirectTest < Minitest::Test
         end
       end
     end
+    Runner.live_pace if setup[:live]
     client = setup[:client]
 
     params = {}

@@ -48,6 +48,11 @@ function ownPoint(points) {
 }
 
 
+function sameAction(called, declared) {
+  return null == called ? null == declared : called === declared
+}
+
+
 // The path parameters of a point that neither the call nor the entity gives a
 // value for, looked up as prepareParams looks them up.
 function unfilled(ctx, point) {
@@ -61,6 +66,22 @@ function unfilled(ctx, point) {
     }
   }
 
+  return missing
+}
+
+
+// The fields the points' select.exist lists that neither the call nor the
+// entity holds, each named once.
+function absent(getprop, reqselector, selector, points) {
+  const missing = []
+  for (const cand of points) {
+    for (const key of ((cand.select && cand.select.exist) || [])) {
+      if (undefined === getprop(reqselector, key) && undefined === getprop(selector, key) &&
+        !missing.includes(key)) {
+        missing.push(key)
+      }
+    }
+  }
   return missing
 }
 
@@ -84,15 +105,17 @@ function makePoint(ctx) {
       'Operation "' + op.name + '" has no endpoint definitions.')
   }
 
-  // Choose the appropriate point based on the match or data.
-  if (1 === op.points.length) {
+  // Operation argument has priority, but also look in current data or match.
+  const reqselector = getprop(ctx, 'req' + op.input)
+  const selector = getprop(ctx, op.input)
+
+  // A lone point still needs the call's action to agree with its own; the
+  // selection below refuses a mismatch either way.
+  if (1 === op.points.length &&
+    sameAction(getprop(reqselector, '$action'), getprop(op.points[0].select, '$action'))) {
     ctx.point = op.points[0]
   }
   else {
-    // Operation argument has priority, but also look in current data or match.
-    const reqselector = getprop(ctx, 'req' + op.input)
-    const selector = getprop(ctx, op.input)
-
     let point
     let matched = false
     for (let i = 0; i < op.points.length; i++) {
@@ -140,8 +163,15 @@ function makePoint(ctx) {
       // canonical route is longer). An unbuildable action request is an
       // error, never a silent request to some other endpoint.
       if (null != reqselector.$action) {
-        return ctx.error('point_action_invalid', 'Operation "' + op.name +
-          '" action "' + reqselector.$action + '" is not valid.')
+        const acting = op.points.filter((cand) =>
+          reqselector.$action === (cand.select && cand.select.$action))
+        if (0 === acting.length) {
+          return ctx.error('point_action_invalid', 'Operation "' + op.name +
+            '" action "' + reqselector.$action + '" is not valid.')
+        }
+        return ctx.error('point_no_match', 'Operation "' + op.name + '" action "' +
+          reqselector.$action + '" has no endpoint whose required fields are all given (missing: ' +
+          absent(getprop, reqselector, selector, acting).join(', ') + ').')
       }
 
       // A call without an action falls back to a point without one, as

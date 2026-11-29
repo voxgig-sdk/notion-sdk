@@ -1,3 +1,4 @@
+// Package voxgignotionsdk: Unofficial generated Go SDK for the Notion Pages and Databases public API. Not affiliated with or endorsed by the upstream API provider.
 package voxgignotionsdk
 
 import (
@@ -13,7 +14,11 @@ type Context = core.Context
 type Utility = core.Utility
 type Feature = core.Feature
 type Entity = core.Entity
-type NotionEntity = core.NotionEntity
+type NotionEntityBase = core.NotionEntityBase
+
+// Deprecated: use NotionEntityBase.
+type NotionEntity = core.NotionEntityBase
+
 type StreamItem = core.StreamItem
 type FetcherFunc = core.FetcherFunc
 type Spec = core.Spec
@@ -57,10 +62,10 @@ func init() {
 	core.NewTimeoutFeatureFunc = func() core.Feature {
 		return feature.NewTimeoutFeature()
 	}
-	core.NewDatabaseEntityFunc = func(client *core.NotionSDK, entopts map[string]any) core.NotionEntity {
+	core.NewDatabaseEntityFunc = func(client *core.NotionSDK, entopts map[string]any) core.NotionEntityBase {
 		return entity.NewDatabaseEntity(client, entopts)
 	}
-	core.NewPageEntityFunc = func(client *core.NotionSDK, entopts map[string]any) core.NotionEntity {
+	core.NewPageEntityFunc = func(client *core.NotionSDK, entopts map[string]any) core.NotionEntityBase {
 		return entity.NewPageEntity(client, entopts)
 	}
 }
@@ -80,8 +85,8 @@ var SharedConfig = core.SharedConfig
 // so these aliases let callers write `sdk.New()` / `sdk.Test()`
 // instead of `sdk.NewNotionSDK(nil)` / `sdk.TestSDK(nil, nil)`
 // for the common no-options case.
-func New() *NotionSDK  { return NewNotionSDK(nil) }
-func Test() *NotionSDK { return TestSDK(nil, nil) }
+func New() (*NotionSDK, error) { return NewNotionSDK(nil) }
+func Test() *NotionSDK          { return TestSDK(nil, nil) }
 var NewBaseFeature = feature.NewBaseFeature
 var NewDebugFeature = feature.NewDebugFeature
 var NewIdempotencyFeature = feature.NewIdempotencyFeature

@@ -30,12 +30,19 @@ class DatabaseDirectTest extends TestCase
             $this->markTestSkipped($_reason ?? "skipped via sdk-test-control.json");
             return;
         }
+        if (!empty($setup["live"]) && getenv('VOXGIG_GETONLY_GUARD') === "TRUE" && null === ($setup["idmap"]['database01'] ?? null)) {
+            fwrite(STDOUT, 'LIVE STEP {"id":"direct-load-database","state":"excluded","attempted":false,"reason":"GET-only live run: needs database01, which only POST /databases gives"}' . "\n");
+            $this->markTestSkipped('Live coverage incomplete: direct-load-database excluded (GET-only live run: needs database01, which only POST /databases gives)');
+        }
         if ($setup["live"]) {
             foreach (["database01"] as $_liveKey) {
                 if (null === ($setup["idmap"][$_liveKey] ?? null)) {
                     Runner::live_miss(self::LIVE_STRICT, "Live test blocked: needs " . $_liveKey . " via NOTION_TEST_DATABASE_ENTID");
                 }
             }
+        }
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
         }
         $client = $setup["client"];
 

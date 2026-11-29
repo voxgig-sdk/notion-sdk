@@ -1,5 +1,5 @@
 
-const envlocal = __dirname + '/../../../.env.local'
+const envlocal = __dirname + '/../../../../.env.local'
 require('../../utility').loadEnvLocal(envlocal)
 
 const { test, describe, afterEach } = require('node:test')
@@ -41,10 +41,16 @@ describe('DatabaseDirect', async () => {
   test('direct-load-database', async (t) => {
     if (liveScenariosActive()) { t.skip('Covered by live operation scenarios'); return }
     const setup = directSetup({ id: 'direct01' })
+    if (setup.live && 'TRUE' === process.env.VOXGIG_GETONLY_GUARD && null == setup.idmap?.["database01"]) {
+      console.log("LIVE STEP {\"id\":\"direct-load-database\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs database01, which only POST /databases gives\"}")
+      t.skip("Live coverage incomplete: direct-load-database excluded (GET-only live run: needs database01, which only POST /databases gives)")
+      return
+    }
     if (skipIfMissingIds(t, setup, ["database01"], LIVE_STRICT)) return
     const { client, calls } = setup
 
     const params = {}
+    const query = {}
     if (setup.live) {
       params.id = setup.idmap['database01']
     } else {
@@ -55,6 +61,7 @@ describe('DatabaseDirect', async () => {
       path: 'databases/{id}',
       method: 'GET',
       params,
+      query,
     })
 
     if (setup.live) {

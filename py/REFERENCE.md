@@ -21,12 +21,14 @@ Create a new SDK client instance.
 | --- | --- | --- |
 | `options` | `dict` | SDK configuration options. |
 | `options["apikey"]` | `str` | API key for authentication. |
-| `options["base"]` | `str` | Base URL for API requests. |
-| `options["prefix"]` | `str` | URL prefix appended after base. |
-| `options["suffix"]` | `str` | URL suffix appended after path. |
-| `options["headers"]` | `dict` | Custom headers for all requests. |
-| `options["feature"]` | `dict` | Feature configuration. |
-| `options["system"]` | `dict` | System overrides (e.g. custom fetch). |
+| `options["base"]` | `str` | Base URL of the API server. |
+| `options["prefix"]` | `str` | URL path prefix prepended to all requests. |
+| `options["suffix"]` | `str` | URL path suffix appended to all requests. |
+| `options["headers"]` | `dict` | Headers sent with every request. |
+| `options["feature"]` | `dict` | Feature activation flags. |
+| `options["extend"]` | `list` | Additional feature instances to load. |
+| `options["system"]` | `dict` | System overrides, such as a custom fetch function. |
+| `options["tls"]` | `dict` | Trust for the transport's TLS: `fingerprint`, the server certificate's SHA-256, bare or colon-paired, or `ca`, a PEM trusted as the authority. Verification stays on. |
 
 
 ### Static Methods
@@ -114,21 +116,24 @@ database = client.Database()
 
 ### Operations
 
-#### `create(reqdata, ctrl=None) -> DatabaseEntity`
-
-Create a new entity with the given data. Returns the created entity and raises on error.
-
-```python
-result = client.Database().create({
-})
-```
-
 #### `load(reqmatch, ctrl=None) -> DatabaseEntity`
 
 Load a single entity matching the given criteria. Returns the entity, whose record `data_get()` reads, and raises on error.
 
 ```python
 result = client.Database().load({"id": "database_id"})
+```
+
+#### `create(reqdata, ctrl=None) -> DatabaseEntity`
+
+Create a new entity with the given data. Returns the created entity and raises on error.
+
+```python
+result = client.Database().create({
+    "parent": {},  # dict
+    "properties": {},  # dict
+    "title": [],  # list
+})
 ```
 
 #### `update(reqdata, ctrl=None) -> DatabaseEntity`
@@ -203,21 +208,23 @@ page = client.Page()
 
 ### Operations
 
-#### `create(reqdata, ctrl=None) -> PageEntity`
-
-Create a new entity with the given data. Returns the created entity and raises on error.
-
-```python
-result = client.Page().create({
-})
-```
-
 #### `load(reqmatch, ctrl=None) -> PageEntity`
 
 Load a single entity matching the given criteria. Returns the entity, whose record `data_get()` reads, and raises on error.
 
 ```python
 result = client.Page().load({"id": "page_id"})
+```
+
+#### `create(reqdata, ctrl=None) -> PageEntity`
+
+Create a new entity with the given data. Returns the created entity and raises on error.
+
+```python
+result = client.Page().create({
+    "parent": {},  # dict
+    "properties": {},  # dict
+})
 ```
 
 #### `update(reqdata, ctrl=None) -> PageEntity`
@@ -297,10 +304,10 @@ client = NotionSDK({
 ### Configuring features
 
 Each feature is inactive until switched on, and an SDK with no feature
-configured does no feature work at all. Every option below keeps its default
-unless you name it.
+configured does no feature work at all.
+Every option below keeps its default unless you name it.
 
-The array form of \`feature\` is significant: several features wrap the
+The array form of `feature` is significant: several features wrap the
 transport, and the order you list them in is the order they nest.
 
 #### Ordering
@@ -311,10 +318,10 @@ a feature activated later sits OUTSIDE one activated earlier, and sees the call
 first.
 
 That decides behaviour, not just sequence: a feature that short-circuits the
-call, such as a cache serving a hit, stops every feature nested inside it from
+call stops every feature nested inside it from
 ever seeing that call.
 
-`debug`, `idempotency`, `metrics`, `paging`, `test` attach to pipeline hooks
+`debug`, `idempotency`, `metrics`, `paging` attach to pipeline hooks
 rather than the transport, so their order does not affect what they observe.
 
 #### `debug`
@@ -392,6 +399,7 @@ Metrics.
 | Option | Type |
 |---|---|
 | `now` | function |
+| `sink` | function |
 
 These take no default: the feature behaves one way when you supply them and
 another when you do not.
@@ -420,6 +428,7 @@ Paging.
 | `cursorParam` | `'cursor'` |
 | `firstVar` | `'first'` |
 | `limitParam` | `'limit'` |
+| `next` | `'auto'` |
 | `pageParam` | `'page'` |
 | `startPage` | `1` |
 
@@ -451,11 +460,11 @@ Rate limiting.
 | Option | Default |
 |---|---|
 | `active` | `false` |
-| `burst` | `5` |
 | `rate` | `5` |
 
 | Option | Type |
 |---|---|
+| `burst` | number |
 | `now` | function |
 | `sleep` | function |
 
@@ -533,6 +542,7 @@ its default unless you name it.
 
 - Wraps the transport: its place in the activation order decides what it
   sees. See [Ordering](#ordering) above.
+- Also attaches to pipeline hooks.
 - Inactive by default: leaving it out costs nothing at runtime.
 
 #### `test`
@@ -560,10 +570,9 @@ its default unless you name it.
 
 **Considerations**
 
-- Attaches to pipeline hooks, not the transport, so activation order does
-  not change what it observes.
 - Installs the BASE transport that the wrapping features wrap, so it must be
   activated before them.
+- Also attaches to pipeline hooks.
 - Inactive by default: leaving it out costs nothing at runtime.
 
 #### `timeout`

@@ -8,11 +8,11 @@ module NotionUtilities
     point = ctx.point
     spec.step = "resform" if spec
     return nil if result.nil? || !result.ok
-    transform = NotionHelpers.to_map(VoxgigStruct.getprop(point, "transform"))
+    transform = NotionHelpers.to_map(NotionStruct.getprop(point, "transform"))
     return nil unless transform
-    resform = VoxgigStruct.getprop(transform, "res")
+    resform = NotionStruct.getprop(transform, "res")
     return nil unless resform
-    resdata = VoxgigStruct.transform({
+    resdata = NotionStruct.transform({
       "ok" => result.ok, "status" => result.status, "statusText" => result.status_text,
       "headers" => result.headers, "body" => result.body, "err" => result.err,
       "resdata" => result.resdata, "resmatch" => result.resmatch,

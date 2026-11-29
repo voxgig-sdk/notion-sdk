@@ -63,9 +63,20 @@ func TestPageEntity(t *testing.T) {
 				return
 			}
 		}
+		if setup.live && os.Getenv("VOXGIG_GETONLY_GUARD") == "TRUE" {
+			t.Log("LIVE STEP {\"id\":\"page.create.0\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs POST /pages\"}")
+			t.Log("LIVE STEP {\"id\":\"page.update.1\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs PATCH /pages/{id}\"}")
+			t.Log("LIVE STEP {\"id\":\"page.load.2\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: reads a record only page.create.0 gives\"}")
+			t.Skip("Live coverage incomplete: page.create.0 excluded (GET-only live run: needs POST /pages); page.update.1 excluded (GET-only live run: needs PATCH /pages/{id}); page.load.2 excluded (GET-only live run: reads a record only page.create.0 gives)")
+			return
+		}
+
 		client := setup.client
 		_ = client
 
+		if setup.live {
+			livePace()
+		}
 		// CREATE
 		pageRef01Ent := client.Page(nil)
 		pageRef01Data := core.ToMapAny(vs.GetProp(
@@ -83,6 +94,9 @@ func TestPageEntity(t *testing.T) {
 			t.Fatal("expected created entity to have an id")
 		}
 
+		if setup.live {
+			livePace()
+		}
 		// UPDATE
 		pageRef01DataUp0Up := map[string]any{
 			"id": pageRef01Data["id"],
@@ -100,13 +114,16 @@ func TestPageEntity(t *testing.T) {
 		if pageRef01ResdataUp0 == nil {
 			t.Fatal("expected update result to be a map")
 		}
-		if pageRef01ResdataUp0["id"] != pageRef01DataUp0Up["id"] {
+		if !liveSameId(pageRef01ResdataUp0["id"], pageRef01DataUp0Up["id"]) {
 			t.Fatal("expected update result id to match")
 		}
 		if pageRef01ResdataUp0[pageRef01MarkdefUp0Name] != pageRef01MarkdefUp0Value {
 			t.Fatalf("expected %s to be updated, got %v", pageRef01MarkdefUp0Name, pageRef01ResdataUp0[pageRef01MarkdefUp0Name])
 		}
 
+		if setup.live {
+			livePace()
+		}
 		// LOAD
 		pageRef01MatchDt0 := map[string]any{
 			"id": pageRef01Data["id"],
@@ -119,7 +136,7 @@ func TestPageEntity(t *testing.T) {
 		if pageRef01DataDt0LoadResult == nil {
 			t.Fatal("expected load result to be a map")
 		}
-		if pageRef01DataDt0LoadResult["id"] != pageRef01Data["id"] {
+		if !liveSameId(pageRef01DataDt0LoadResult["id"], pageRef01Data["id"]) {
 			t.Fatal("expected load result id to match")
 		}
 
@@ -196,7 +213,7 @@ func pageBasicSetup(extra map[string]any) *entityTestSetup {
 			},
 			extraOpts,
 		})
-		client = sdk.NewNotionSDK(core.ToMapAny(mergedOpts))
+		client = newClient(core.ToMapAny(mergedOpts))
 	}
 
 	live := env["NOTION_TEST_LIVE"] == "TRUE"

@@ -4,6 +4,10 @@
   ],
   "config": ".sdk/doc/qa/vale.ini",
   "routes": {},
+  "identifiers": [
+    "Database",
+    "Page"
+  ],
   "quoted": {
     "SUMMARY.md": [
       "Create, read, and update Notion pages and databases.",

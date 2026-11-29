@@ -42,6 +42,7 @@ declare class Config {
             };
             optspec: {
                 now: string;
+                sink: string;
             };
             strict: boolean;
             transport: string;
@@ -53,6 +54,7 @@ declare class Config {
                 cursorParam: string;
                 firstVar: string;
                 limitParam: string;
+                next: string;
                 pageParam: string;
                 startPage: number;
             };
@@ -66,10 +68,10 @@ declare class Config {
         ratelimit: {
             options: {
                 active: boolean;
-                burst: number;
                 rate: number;
             };
             optspec: {
+                burst: string;
                 now: string;
                 sleep: string;
             };

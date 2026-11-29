@@ -28,12 +28,20 @@ describe("PageDirect", function()
       pending(_reason or "skipped via sdk-test-control.json")
       return
     end
+    if setup.live and os.getenv("VOXGIG_GETONLY_GUARD") == "TRUE" and setup.idmap["page01"] == nil then
+      print("LIVE STEP {\"id\":\"direct-load-page\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs page01, which only POST /pages gives\"}")
+      pending("Live coverage incomplete: direct-load-page excluded (GET-only live run: needs page01, which only POST /pages gives)")
+      return
+    end
     if setup.live then
       for _, _live_key in ipairs({"page01"}) do
         if setup.idmap[_live_key] == nil then
           runner.live_miss(pending, LIVE_STRICT, "Live test blocked: needs " .. _live_key .. " via NOTION_TEST_PAGE_ENTID")
         end
       end
+    end
+    if setup.live then
+      runner.live_pace()
     end
     local client = setup.client
 

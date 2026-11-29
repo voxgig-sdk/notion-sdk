@@ -34,6 +34,7 @@ require_relative 'transform_response'
 NotionUtility.registrar = ->(u) {
   u.clean = NotionUtilities::Clean
   u.clean_add = NotionUtilities::CleanAdd
+  u.clean_secret = NotionUtilities::CleanSecret
   u.clean_explain = NotionUtilities::CleanExplain
   u.done = NotionUtilities::Done
   u.make_error = NotionUtilities::MakeError

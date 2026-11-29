@@ -56,7 +56,7 @@ class NotionConfig
             'now' => '`$FUNCTION`',
             'onEntry' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "idempotency" => [
@@ -78,7 +78,7 @@ class NotionConfig
           'optspec' => [
             'keygen' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "metrics" => [
@@ -87,8 +87,9 @@ class NotionConfig
           ],
           'optspec' => [
             'now' => '`$FUNCTION`',
+            'sink' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "paging" => [
@@ -98,6 +99,7 @@ class NotionConfig
             'cursorParam' => 'cursor',
             'firstVar' => 'first',
             'limitParam' => 'limit',
+            'next' => 'auto',
             'pageParam' => 'page',
             'startPage' => 1,
           ],
@@ -105,20 +107,20 @@ class NotionConfig
             'limit' => '`$NUMBER`',
             'ops' => '`$LIST`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "ratelimit" => [
           'options' => [
             'active' => false,
-            'burst' => 5,
             'rate' => 5,
           ],
           'optspec' => [
+            'burst' => '`$NUMBER`',
             'now' => '`$FUNCTION`',
             'sleep' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'wrap',
         ],
                 "retry" => [
@@ -142,7 +144,7 @@ class NotionConfig
             'jitter' => '`$BOOLEAN`',
             'sleep' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'wrap',
         ],
                 "station" => [
@@ -157,7 +159,7 @@ class NotionConfig
             'url' => '',
           ],
           'optspec' => [],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'wrap',
         ],
                 "test" => [
@@ -168,7 +170,7 @@ class NotionConfig
             'entity' => '`$MAP`',
             'net' => '`$MAP`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'base',
         ],
                 "timeout" => [
@@ -181,7 +183,7 @@ class NotionConfig
             'now' => '`$FUNCTION`',
             'setTimer' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'wrap',
         ],
             ],
@@ -194,8 +196,8 @@ class NotionConfig
           'content-type' => 'application/json',
         ],
                 "entity" => [
-                    "database" => [],
-                    "page" => [],
+                    "database" => (object)[],
+                    "page" => (object)[],
                 ],
             ],
             "entity" => [

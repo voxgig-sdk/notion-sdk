@@ -1,5 +1,5 @@
 
-const envlocal = __dirname + '/../../../.env.local'
+const envlocal = __dirname + '/../../../../.env.local'
 require('../../utility').loadEnvLocal(envlocal)
 
 const { test, describe, afterEach } = require('node:test')
@@ -41,10 +41,16 @@ describe('PageDirect', async () => {
   test('direct-load-page', async (t) => {
     if (liveScenariosActive()) { t.skip('Covered by live operation scenarios'); return }
     const setup = directSetup({ id: 'direct01' })
+    if (setup.live && 'TRUE' === process.env.VOXGIG_GETONLY_GUARD && null == setup.idmap?.["page01"]) {
+      console.log("LIVE STEP {\"id\":\"direct-load-page\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs page01, which only POST /pages gives\"}")
+      t.skip("Live coverage incomplete: direct-load-page excluded (GET-only live run: needs page01, which only POST /pages gives)")
+      return
+    }
     if (skipIfMissingIds(t, setup, ["page01"], LIVE_STRICT)) return
     const { client, calls } = setup
 
     const params = {}
+    const query = {}
     if (setup.live) {
       params.id = setup.idmap['page01']
     } else {
@@ -55,6 +61,7 @@ describe('PageDirect', async () => {
       path: 'pages/{id}',
       method: 'GET',
       params,
+      query,
     })
 
     if (setup.live) {

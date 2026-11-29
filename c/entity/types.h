@@ -32,22 +32,14 @@ typedef struct {
 
 // DatabaseCreateData is the typed request payload for Database.create.
 typedef struct {
-  char*created_time;  // optional
-  char*id;  // optional
-  char*last_edited_time;  // optional
-  char*object;  // optional
-  voxgig_value*parent;  // optional
-  voxgig_value*properties;  // optional
-  voxgig_value*title;  // optional
+  voxgig_value*parent;
+  voxgig_value*properties;
+  voxgig_value*title;
 } DatabaseCreateData;
 
 // DatabaseUpdateData is the typed request payload for Database.update.
 typedef struct {
   char*id;
-  char*created_time;  // optional
-  char*last_edited_time;  // optional
-  char*object;  // optional
-  voxgig_value*parent;  // optional
   voxgig_value*properties;  // optional
   voxgig_value*title;  // optional
 } DatabaseUpdateData;
@@ -70,23 +62,14 @@ typedef struct {
 
 // PageCreateData is the typed request payload for Page.create.
 typedef struct {
-  bool archived;  // optional
-  char*created_time;  // optional
-  char*id;  // optional
-  char*last_edited_time;  // optional
-  char*object;  // optional
-  voxgig_value*parent;  // optional
-  voxgig_value*properties;  // optional
+  voxgig_value*parent;
+  voxgig_value*properties;
 } PageCreateData;
 
 // PageUpdateData is the typed request payload for Page.update.
 typedef struct {
   char*id;
   bool archived;  // optional
-  char*created_time;  // optional
-  char*last_edited_time;  // optional
-  char*object;  // optional
-  voxgig_value*parent;  // optional
   voxgig_value*properties;  // optional
 } PageUpdateData;
 
