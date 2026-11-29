@@ -144,7 +144,11 @@ module NotionConfig
             "secret" => "",
             "url" => "",
           },
-          "optspec" => {},
+          "optspec" => {
+            "as" => "`$STRING`",
+            "calleropts" => "`$MAP`",
+            "station" => "`$ANY`",
+          },
           "strict" => true,
           "transport" => "wrap",
         },
