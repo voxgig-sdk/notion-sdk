@@ -21,11 +21,29 @@ class NotionControl
     // passed. The shared feature corpus caught it.
     public mixed $actor;
 
+    // Per-call paging record: when the paging feature is active, it reads
+    // this before the request and writes it back after. Declared for the
+    // same reason as `$actor`.
+    public mixed $paging;
+
+    // One of the point's declared response types, sent as Accept.
+    public ?string $accept;
+    // Cancels the request: a callable of no arguments, true once cancelled.
+    public mixed $signal;
+
     public function __construct(array $opts = [])
     {
         $this->throw_err = $opts['throw_err'] ?? null;
         $this->err = null;
         $this->explain = $opts['explain'] ?? null;
         $this->actor = $opts['actor'] ?? null;
+        $this->paging = $opts['paging'] ?? null;
+        $this->accept = isset($opts['accept']) && is_string($opts['accept']) ? $opts['accept'] : null;
+        $this->signal = $opts['signal'] ?? null;
+    }
+
+    public static function cancelled(mixed $signal): bool
+    {
+        return is_callable($signal) && true === $signal();
     }
 }

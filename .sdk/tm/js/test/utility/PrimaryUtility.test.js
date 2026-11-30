@@ -2,6 +2,7 @@
 const { test, describe, before } = require('node:test')
 const { equal, deepStrictEqual, ok } = require('node:assert')
 const assert = require('node:assert')
+const Http = require('node:http')
 
 const {
   makeRunner,
@@ -11,6 +12,8 @@ const {
   SDK,
   TEST_JSON_FILE
 } = require('./index')
+
+const { config } = require('../..')
 
 
 describe('PrimaryUtility', async () => {
@@ -79,10 +82,62 @@ describe('PrimaryUtility', async () => {
   })
 
 
-  test('auth-basic', async () => {
+  function credential() {
+    const ctx = {
+      utility,
+      // `basic: false`: a Basic API's config defaults it true, and the
+      // branch it selects needs a secret, so the probe would find nothing.
+      client: { options: () => ({ apikey: 'PROBE', auth: { prefix: '', basic: false } }) },
+      spec: { headers: {}, query: {} },
+      error: (code, msg) => Object.assign(new Error(msg), { code }),
+    }
+    try { utility.prepareAuth(ctx) } catch (e) { return null }
+    for (const where of ['headers', 'query']) {
+      const name = Object.keys(ctx.spec[where] || {})[0]
+      if (null != name) return { where, name }
+    }
+    return null
+  }
+
+  // Rename the corpus's `headers` bag to the real container, and the
+  // `authorization` key inside it to the real credential name. Applied only
+  // to the prepareAuth section, so real header assertions elsewhere are
+  // untouched.
+  function retarget(node, cred) {
+    if (null == node || 'object' !== typeof node) return node
+    if (Array.isArray(node)) return node.map((n) => retarget(n, cred))
+    const out = {}
+    for (const key of Object.keys(node)) {
+      if ('headers' === key) {
+        const bag = {}
+        for (const bk of Object.keys(node[key] || {})) {
+          bag['authorization' === bk ? cred.name : bk] = retarget(node[key][bk], cred)
+        }
+        out[cred.where] = bag
+      }
+      else out[key] = retarget(node[key], cred)
+    }
+    return out
+  }
+
+  // Read from the config, never from a probe: a probe that finds no
+  // credential is the regression this section exists to catch.
+  test('auth-basic', async (t) => {
+    if (null == config.options?.auth) {
+      return t.skip("this SDK's config declares no auth, so it places no credential")
+    }
+
     const sdkopts = spec.prepareAuth?.DEF?.setup?.a || {}
     const authClient = SDK.test({}, sdkopts)
-    await runset(spec.prepareAuth.basic, (ctx) => {
+
+    const cred = credential()
+    ok(null != cred, 'prepareAuth placed no credential in headers or query')
+
+    const cases = 'headers' === cred.where && 'authorization' === cred.name
+      ? spec.prepareAuth.basic
+      : retarget(spec.prepareAuth.basic, cred)
+
+    await runset(cases, (ctx) => {
       ctx.client = authClient
       fixctx(ctx)
       return utility.prepareAuth(ctx)
@@ -197,6 +252,31 @@ describe('PrimaryUtility', async () => {
       }
       return utility.resultBody(ctx)
     })
+  })
+
+
+  // An accepted delete answers 202 with an empty body, which is no body.
+  test('resbody-empty', async () => {
+    const read = async (res) => {
+      const reqClient = new SDK({
+        base: 'http://localhost:8080',
+        system: { fetch: async () => res },
+      })
+      const reqUtility = reqClient.utility()
+      const ctx = reqUtility.makeContext({
+        opname: 'remove',
+        spec: {
+          alias: {}, base: 'http://localhost/', headers: {}, method: 'DELETE',
+          params: {}, path: '/p0', prefix: '', query: {}, suffix: '',
+        },
+      }, reqClient._rootctx)
+      ctx.client = reqClient
+      await reqUtility.makeRequest(ctx)
+      return reqUtility.resultBody(ctx)
+    }
+
+    equal((await read(new Response('', { status: 202 }))).body, undefined)
+    deepStrictEqual((await read(new Response('{"a":1}', { status: 200 }))).body, { a: 1 })
   })
 
 
@@ -428,6 +508,70 @@ describe('PrimaryUtility', async () => {
     const result = await blockedUtility.fetcher(ctx, 'http://example.com/test', fetchdef)
     ok(result instanceof Error)
     ok(result.message.includes('mode'))
+  })
+
+
+  // Nothing listens on port 9: a request the guard let through fails there.
+  test('fetcher-getonly-guard', async () => {
+    const liveClient = new SDK({ base: 'http://127.0.0.1:9' })
+    const liveUtility = liveClient.utility()
+    const ctx = liveUtility.makeContext({ opname: 'create' }, liveClient._rootctx)
+    ctx.client = liveClient
+    const url = 'http://127.0.0.1:9/planet/p1?apikey=GUARDKEY01'
+
+    const prior = process.env.VOXGIG_GETONLY_GUARD
+    process.env.VOXGIG_GETONLY_GUARD = 'TRUE'
+    try {
+      const refused = await liveUtility.fetcher(ctx, url, { method: 'POST', headers: {} })
+      equal(refused?.code, 'fetch_getonly_block')
+      ok(refused.message.includes('[GET-ONLY GUARD] blocked POST /planet/p1'), refused.message)
+      ok(!refused.message.includes('GUARDKEY01'))
+
+      await assert.rejects(liveUtility.fetcher(ctx, url, { method: 'GET', headers: {} }))
+    }
+    finally {
+      if (undefined === prior) delete process.env.VOXGIG_GETONLY_GUARD
+      else process.env.VOXGIG_GETONLY_GUARD = prior
+    }
+  })
+
+
+  // A Django route answers its slashless form with a relative Location. The
+  // transport follows each hop, and answers a "manual" fetch with the 3xx.
+  test('fetcher-redirect', async () => {
+    const seen = []
+    const moved = {
+      '/redirect/r1': [301, '/redirect/r1/'],
+      '/redirect/r1/': [308, 'done'],
+    }
+    const server = Http.createServer((req, res) => {
+      seen.push(req.url)
+      const to = moved[req.url]
+      const done = '/redirect/r1/done' === req.url
+      res.writeHead(to ? to[0] : done ? 200 : 404, to ? { location: to[1], connection: 'close' } :
+        { 'content-type': 'application/json', connection: 'close' })
+      res.end(done ? '{"id":"r1"}' : '')
+    })
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+    const base = 'http://127.0.0.1:' + server.address().port
+    try {
+      const liveClient = new SDK({ base })
+      const liveUtility = liveClient.utility()
+      const ctx = liveUtility.makeContext({ opname: 'load' }, liveClient._rootctx)
+      ctx.client = liveClient
+
+      const res = await liveUtility.fetcher(ctx, base + '/redirect/r1', { method: 'GET', headers: {} })
+      equal(res.status, 200)
+      deepStrictEqual(await res.json(), { id: 'r1' })
+      deepStrictEqual(seen, ['/redirect/r1', '/redirect/r1/', '/redirect/r1/done'])
+
+      const manual = await liveUtility.fetcher(ctx, base + '/redirect/r1',
+        { method: 'GET', headers: {}, redirect: 'manual' })
+      equal(manual.status, 301)
+    }
+    finally {
+      server.close()
+    }
   })
 
 

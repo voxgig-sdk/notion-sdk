@@ -1,5 +1,5 @@
 
-import { cmp, each, Content, isAuthActive, packageName, envName, opRequestShape, entityIdField, entityOps, safeVarName, exampleVarName, jsKey, matchArg, idLiteral } from '@voxgig/sdkgen'
+import { cmp, each, Content, isAuthActive, packageName, envName, entityIdField, entityOps, safeVarName, exampleVarName, jsKey, matchArg, listMatchArg, matchExampleItems, requestExampleItems, sendsId, fact, entityListVar } from '@voxgig/sdkgen'
 
 import {
   KIT,
@@ -10,28 +10,26 @@ import {
 import { exampleValue } from './utility_js'
 
 
-// A `list()` on a NESTED entity needs its parent path params. The
-// quickstart used to emit `client.Moon().list()` for an entity at
-// `/planet/{planet_id}/moon`, which 404s against a live server from a
-// half-built URL — indistinguishable from "no such record". The model
-// already marks those params `reqd: true`; matchArg renders exactly them.
-function listMatchArg(ent: any): string {
-  const idF = entityIdField(ent)
-  return matchArg('ts', ent, 'list', idF, idLiteral(ent, 'list', idF))
-}
-
-
 const ReadmeQuick = cmp(function ReadmeQuick(props: any) {
   const { target, ctx$: { model } } = props
 
   const entity = getModelPath(model, `main.${KIT}.entity`)
 
-  // Find the first published entity for examples
   const exampleEntity = Object.values(entity).find((e: any) => e.active !== false) as any
 
-  const ctor = isAuthActive(model)
-    ? `new ${model.const.Name}SDK({\n  apikey: process.env.${envName(model)}_APIKEY,\n})`
-    : `new ${model.const.Name}SDK()`
+  // The constructor refuses a templated URL it has no value for, so the quick
+  // start passes each variable the URL uses with no default.
+  const svars = fact(model.main[KIT], 'server').filter((v: any) => v.required)
+  const serverField = 0 === svars.length ? '' :
+    `\n  // Required: this API's server URL is templated on these.\n  server: {` +
+    svars.map((v: any) => `\n    ${v.name}: '<${v.name}>',`).join('') + `\n  },`
+  const ctorFields = (isAuthActive(model)
+    ? `\n  apikey: process.env.${envName(model)}_APIKEY,${
+      fact(model.main[KIT], 'auth').secret ? `\n  secret: process.env.${envName(model)}_SECRET,` : ''}`
+    : '') + serverField
+  const ctor = '' === ctorFields
+    ? `new ${model.const.Name}SDK()`
+    : `new ${model.const.Name}SDK({${ctorFields}\n})`
 
   Content(`
 ### Create a Client
@@ -47,8 +45,6 @@ const client = ${ctor}
   if (exampleEntity) {
     const eName = nom(exampleEntity, 'Name')
     const article = /^[aeiou]/i.test(eName) ? 'an' : 'a'
-    // ACTIVE ops only — an inactive op generates no method, so an example
-    // calling it would be wrong.
     const opnames = entityOps(exampleEntity)
 
     // Model-driven example fields, in parity with the ts target: derive the
@@ -57,20 +53,13 @@ const client = ${ctor}
     // `idF` is the entity's id-like field name, or null when it has none —
     // then load/remove match on no argument and update omits the id.
     const idF = entityIdField(exampleEntity)
-    // Variable-safe lowercase name (a `Delete` entity must not bind `delete`).
     const eVar = exampleVarName(exampleEntity.name, 'js')
     const exampleFields = (opname: string): string[] => {
-      // ids are rendered separately as the match key for update/remove; a
-      // REQUIRED id stays for create (dropping it makes the payload
-      // incomplete).
-      const items = opRequestShape(exampleEntity, opname).items
-        .filter((it: any) => (it.name !== idF && it.name !== 'id') ||
+      const items = requestExampleItems(exampleEntity, opname)
+        .filter((it: any) => (it.name !== idF && (it.name !== 'id' || !it.optional)) ||
           ('create' === opname && !it.optional))
       const required = items.filter((it: any) => !it.optional)
       const optional = items.filter((it: any) => it.optional)
-      // create needs ALL required fields for parity with the typed ts target;
-      // update is a patch, so the required members plus a sample optional
-      // field or two suffice.
       const chosen = 'create' === opname
         ? (required.length ? required : items.slice(0, 2))
         : required.concat(optional).slice(0, Math.max(2, required.length))
@@ -82,8 +71,7 @@ const client = ${ctor}
     // params like page_id) — the same shape the runtime resolves path params
     // from, so the example always carries the keys the route needs.
     const matchArg = (opname: string): string => {
-      const matchItems = opRequestShape(exampleEntity, opname).items
-        .filter((it: any) => !it.optional || it.name === idF)
+      const matchItems = matchExampleItems(exampleEntity, opname, idF)
         .sort((a: any, b: any) =>
           (a.name === idF ? 0 : 1) - (b.name === idF ? 0 : 1))
       return 0 < matchItems.length
@@ -99,7 +87,7 @@ const client = ${ctor}
 
 \`\`\`js
 const ${eVar} = await client.${eName}().load(${matchArg('load')})
-console.log(${eVar})
+console.log(${eVar}.data())
 \`\`\`
 `)
     }
@@ -109,9 +97,9 @@ console.log(${eVar})
 ### List ${eName} Records
 
 \`\`\`js
-const ${eVar}s = await client.${eName}().list(${listMatchArg(exampleEntity)})
-for (const ${eVar} of ${eVar}s) {
-  console.log(${eVar})
+const ${entityListVar(eVar, 'js')} = await client.${eName}().list(${listMatchArg('js', exampleEntity)})
+for (const ${eVar} of ${entityListVar(eVar, 'js')}) {
+  console.log(${eVar}.data())
 }
 \`\`\`
 `)
@@ -125,14 +113,14 @@ for (const ${eVar} of ${eVar}s) {
 
 \`\`\`js
 const created = await client.${eName}().create({${createBody}})
-console.log(created)
+console.log(created.data())
 \`\`\`
 `)
     }
 
     if (opnames.includes('update')) {
-      const updateLines = (idF
-        ? [`  ${idF}: ${exampleValue(exampleEntity, exampleEntity.op && exampleEntity.op.update, idF, exampleEntity.name + '_id')},`]
+      const updateLines = (sendsId(exampleEntity, 'update', idF)
+        ? [`  ${jsKey(idF)}: ${exampleValue(exampleEntity, exampleEntity.op && exampleEntity.op.update, idF, exampleEntity.name + '_id')},`]
         : []).concat(exampleFields('update'))
       const updateBody = updateLines.length ? '\n' + updateLines.join('\n') + '\n' : ''
       Content(`
@@ -140,7 +128,24 @@ console.log(created)
 
 \`\`\`js
 const updated = await client.${eName}().update({${updateBody}})
-console.log(updated)
+console.log(updated.data())
+\`\`\`
+`)
+    }
+
+    if (opnames.includes('patch')) {
+      const patchLines = (sendsId(exampleEntity, 'patch', idF)
+        ? [`  ${jsKey(idF)}: ${exampleValue(exampleEntity, exampleEntity.op && exampleEntity.op.patch, idF, exampleEntity.name + '_id')},`]
+        : []).concat(exampleFields('patch'))
+      const patchBody = patchLines.length ? '\n' + patchLines.join('\n') + '\n' : ''
+      Content(`
+### Patch a ${eName}
+
+Sends only the fields given.
+
+\`\`\`js
+const patched = await client.${eName}().patch({${patchBody}})
+console.log(patched.data())
 \`\`\`
 `)
     }

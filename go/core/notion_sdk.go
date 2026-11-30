@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -15,7 +16,7 @@ type NotionSDK struct {
 	rootctx  *Context
 }
 
-func NewNotionSDK(options map[string]any) *NotionSDK {
+func NewNotionSDK(options map[string]any) (*NotionSDK, error) {
 	sdk := &NotionSDK{
 		Mode:     "live",
 		Features: []Feature{},
@@ -33,7 +34,11 @@ func NewNotionSDK(options map[string]any) *NotionSDK {
 		"shared":  map[string]any{},
 	}, nil)
 
-	sdk.options = sdk.utility.MakeOptions(sdk.rootctx)
+	opts, err := sdk.utility.MakeOptions(sdk.rootctx)
+	if err != nil {
+		return nil, err
+	}
+	sdk.options = opts
 
 	if vs.GetPath(sdk.options, []any{"feature", "test", "active"}) == true {
 		sdk.Mode = "test"
@@ -43,34 +48,62 @@ func NewNotionSDK(options map[string]any) *NotionSDK {
 
 	// Add features in the resolved order (MakeOptions puts an explicit array
 	// order first, else defaults to test-first). Ordering matters: the `test`
-	// feature installs the base mock transport and the transport features
-	// (retry/cache/netsim/proxy/ratelimit) wrap whatever is current, so `test`
+	// feature installs the base mock transport and the features whose model
+	// declares `transport: 'wrap'` wrap whatever is current, so `test`
 	// must be added before them to sit at the base of the chain.
 	featureOpts := ToMapAny(vs.GetProp(sdk.options, "feature"))
+	active := func(fname string) bool {
+		ab, _ := ToMapAny(featureOpts[fname])["active"].(bool)
+		return ab
+	}
+	// An extend feature is active by its option, else by its own flag.
+	extActive := func(feat Feature) bool {
+		if ab, ok := ToMapAny(featureOpts[feat.GetName()])["active"].(bool); ok {
+			return ab
+		}
+		return feat.GetActive()
+	}
+
+	var extList []any
+	if el, ok := vs.GetProp(sdk.options, "extend").([]any); ok {
+		extList = el
+	}
+	carried := func(fname string) Feature {
+		for _, f := range extList {
+			if feat, ok := f.(Feature); ok && feat.GetName() == fname {
+				return feat
+			}
+		}
+		return nil
+	}
+
+	placed := map[Feature]bool{}
 	if featureOpts != nil {
 		if fo, ok := vs.GetPath(sdk.options, []any{"__derived__", "featureorder"}).([]any); ok {
 			for _, n := range fo {
 				fname, _ := n.(string)
-				fopts := ToMapAny(featureOpts[fname])
-				if fopts != nil {
-					if active, ok := fopts["active"]; ok {
-						if ab, ok := active.(bool); ok && ab {
-							sdk.utility.FeatureAdd(sdk.rootctx, makeFeature(fname))
-						}
+				if !active(fname) {
+					continue
+				}
+				gen := makeFeature(fname)
+				// An active name with no generated class is legal when an
+				// extend-supplied instance carries that name (station's adopt
+				// path): the instance takes the slot the order gives its name.
+				if gen == nil || gen.GetName() != fname {
+					if feat := carried(fname); feat != nil {
+						placed[feat] = true
+						sdk.utility.FeatureAdd(sdk.rootctx, feat)
+						continue
 					}
 				}
+				sdk.utility.FeatureAdd(sdk.rootctx, gen)
 			}
 		}
 	}
 
-	// Add extension features.
-	if extend := vs.GetProp(sdk.options, "extend"); extend != nil {
-		if extList, ok := extend.([]any); ok {
-			for _, f := range extList {
-				if feat, ok := f.(Feature); ok {
-					sdk.utility.FeatureAdd(sdk.rootctx, feat)
-				}
-			}
+	for _, f := range extList {
+		if feat, ok := f.(Feature); ok && !placed[feat] && extActive(feat) {
+			sdk.utility.FeatureAdd(sdk.rootctx, feat)
 		}
 	}
 
@@ -81,7 +114,23 @@ func NewNotionSDK(options map[string]any) *NotionSDK {
 
 	sdk.utility.FeatureHook(sdk.rootctx, "PostConstruct")
 
-	return sdk
+	return sdk, nil
+}
+
+// The client holds the credential in its options, so a print or a JSON dump
+// carries the name alone. Value receivers: a dereferenced client prints the
+// same way.
+func (sdk NotionSDK) String() string {
+	return "Notion " + vs.Jsonify(map[string]any{"name": "Notion"},
+		map[string]any{"indent": 0})
+}
+
+func (sdk NotionSDK) GoString() string {
+	return sdk.String()
+}
+
+func (sdk NotionSDK) MarshalJSON() ([]byte, error) {
+	return json.Marshal(map[string]any{"name": "Notion"})
 }
 
 func (sdk *NotionSDK) OptionsMap() map[string]any {
@@ -129,6 +178,14 @@ func (sdk *NotionSDK) Prepare(fetchargs map[string]any) (map[string]any, error) 
 	if method == "" {
 		method = "GET"
 	}
+	method = strings.ToUpper(method)
+
+	allowMethodVal := vs.GetPath(options, []any{"allow", "method"})
+	if !Allowed(allowMethodVal, method) {
+		allowMethod, _ := allowMethodVal.(string)
+		return nil, ctx.MakeError("spec_method_allow",
+			"Method \""+method+"\" not allowed by SDK option allow.method value: \""+allowMethod+"\"")
+	}
 
 	params := ToMapAny(vs.GetProp(fetchargs, "params"))
 	if params == nil {
@@ -167,6 +224,20 @@ func (sdk *NotionSDK) Prepare(fetchargs map[string]any) (map[string]any, error) 
 		}
 	}
 
+	// A raw request has no point to declare its response type, so it asks
+	// for the JSON it reads: an API that negotiates on Accept otherwise
+	// answers in its own default format. A caller's own accept wins.
+	hasAccept := false
+	for k := range ctx.Spec.Headers {
+		if strings.ToLower(k) == "accept" {
+			hasAccept = true
+			break
+		}
+	}
+	if !hasAccept {
+		ctx.Spec.Headers["accept"] = "application/json"
+	}
+
 	_, err := utility.PrepareAuth(ctx)
 	if err != nil {
 		return nil, err
@@ -188,8 +259,7 @@ func (sdk *NotionSDK) Direct(fetchargs map[string]any) (map[string]any, error) {
 
 // Is this raw-access op permitted by the SDK's allow.op option?
 func (sdk *NotionSDK) opAllowed(op string) bool {
-	allowOp, _ := vs.GetPath(sdk.options, []any{"allow", "op"}).(string)
-	return strings.Contains(allowOp, op)
+	return Allowed(vs.GetPath(sdk.options, []any{"allow", "op"}), op)
 }
 
 func (sdk *NotionSDK) opDenied(op string) map[string]any {
@@ -210,7 +280,7 @@ func (sdk *NotionSDK) rawRequest(fetchargs map[string]any) (map[string]any, erro
 
 	fetchdef, err := sdk.Prepare(fetchargs)
 	if err != nil {
-		return map[string]any{"ok": false, "err": err}, nil
+		return map[string]any{"ok": false, "err": sdk.cleanErr(sdk.rootctx, err)}, nil
 	}
 
 	if fetchargs == nil {
@@ -236,7 +306,7 @@ func (sdk *NotionSDK) rawRequest(fetchargs map[string]any) (map[string]any, erro
 	fetched, fetchErr := utility.Fetcher(ctx, url, fetchdef)
 
 	if fetchErr != nil {
-		return map[string]any{"ok": false, "err": fetchErr}, nil
+		return map[string]any{"ok": false, "err": sdk.cleanErr(ctx, fetchErr)}, nil
 	}
 
 	if fetched == nil {
@@ -261,37 +331,47 @@ func (sdk *NotionSDK) rawRequest(fetchargs map[string]any) (map[string]any, erro
 		noBody := status == 204 || status == 304 || contentLength == "0"
 
 		var jsonData any
+		var bodyErr error
 		if !noBody {
 			if jf := vs.GetProp(fm, "json"); jf != nil {
 				if f, ok := jf.(func() any); ok {
-					// f() returns nil on parse error in our fetcher.
 					jsonData = f()
 				}
 			}
+			if unreadable, _ := vs.GetProp(fm, "unreadable").(bool); unreadable {
+				var failed error
+				if status < 200 || status >= 300 {
+					failed = ctx.MakeError("request_status",
+						fmt.Sprintf("request: %d: %v", status, vs.GetProp(fm, "statusText")))
+				}
+				bodyErr = UnreadableBody(ctx, status, headers, vs.GetProp(fm, "body"),
+					fetchdef["headers"], failed)
+			}
 		}
 
-		return map[string]any{
-			"ok":      status >= 200 && status < 300,
+		out := map[string]any{
+			"ok":      bodyErr == nil && status >= 200 && status < 300,
 			"status":  status,
 			"headers": headers,
 			"data":    jsonData,
-		}, nil
+		}
+		if bodyErr != nil {
+			out["err"] = sdk.cleanErr(ctx, bodyErr)
+		}
+		return out, nil
 	}
 
 	return map[string]any{"ok": false, "err": ctx.MakeError("direct_invalid", "invalid response type")}, nil
 }
 
-// Raw GraphQL access: the pressure valve that makes the generated surface's
-// deliberate omissions (per-call selection sets, typed filter builders,
-// batching, subscriptions) livable — the whole schema stays reachable.
-//
-// Thin wrapper over the same prepare/fetch path Direct uses, with the one
-// thing raw Direct cannot do for GraphQL: a GraphQL failure rides HTTP 200
-// as a top-level `errors` array, so status alone would report a failed query
-// as ok.
-//
-// NOTE: like Direct, this bypasses the feature pipeline — no retry,
-// ratelimit or paging features apply.
+// A raw request returns its error rather than passing it through MakeError.
+func (sdk *NotionSDK) cleanErr(ctx *Context, err error) error {
+	if cleaned, ok := sdk.utility.Clean(ctx, err).(error); ok {
+		return cleaned
+	}
+	return err
+}
+
 func (sdk *NotionSDK) Graphql(
 	query string, variables map[string]any, ctrl map[string]any,
 ) (map[string]any, error) {
@@ -341,7 +421,7 @@ func (sdk *NotionSDK) Graphql(
 // Database returns a Database entity bound to this client.
 // Idiomatic usage: client.Database(nil).List(nil, nil) or
 // client.Database(nil).Load(map[string]any{"id": ...}, nil).
-func (sdk *NotionSDK) Database(data map[string]any) NotionEntity {
+func (sdk *NotionSDK) Database(data map[string]any) NotionEntityBase {
 	return NewDatabaseEntityFunc(sdk, data)
 }
 
@@ -349,7 +429,7 @@ func (sdk *NotionSDK) Database(data map[string]any) NotionEntity {
 // Page returns a Page entity bound to this client.
 // Idiomatic usage: client.Page(nil).List(nil, nil) or
 // client.Page(nil).Load(map[string]any{"id": ...}, nil).
-func (sdk *NotionSDK) Page(data map[string]any) NotionEntity {
+func (sdk *NotionSDK) Page(data map[string]any) NotionEntityBase {
 	return NewPageEntityFunc(sdk, data)
 }
 
@@ -369,7 +449,11 @@ func TestSDK(testopts map[string]any, sdkopts map[string]any) *NotionSDK {
 
 	vs.SetPath(sdkopts, []any{"feature", "test"}, testopts)
 
-	sdk := NewNotionSDK(sdkopts)
+	sdk, err := NewNotionSDK(sdkopts)
+	if err != nil {
+		// Test mode fills every server variable, so only a custom makeOptions refuses.
+		panic(err)
+	}
 	sdk.Mode = "test"
 
 	return sdk

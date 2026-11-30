@@ -1,9 +1,9 @@
 # DebugFeature — Agent Guide
 
-Request/response capture ring buffer for debugging (v0.0.1).
+Debug capture (v0.0.1).
 
 A **feature** is a pipeline extension: an object of hooks that fire at named
-stages of every entity operation (load, list, create, update, remove) and of
+stages of every entity operation (load, create, update) and of
 the SDK/entity lifecycle. Features are how you inspect or modify the request
 pipeline without forking the SDK. This directory holds the **generated**
 runtime for the `debug` feature in the JavaScript target — do
@@ -26,8 +26,8 @@ later feature can override an earlier one.
 
 | Part | Path |
 | --- | --- |
-| Model definition | `.sdk/model/feature/debug.aon` (name, title, version, `config.options.active`, the `hook` map, per-language `deps`) |
-| Registered in | `.sdk/model/feature/feature-index.aon` (`@"debug.aon"`) |
+| Model definition | `.sdk/model/feature/debug.aontu` (name, title, version, `config.options.active`, the `hook` map, per-language `deps`) |
+| Registered in | `.sdk/model/feature/feature-index.aontu` (`@"debug.aontu"`) |
 | Runtime template | `.sdk/tm/js/src/feature/debug/` (copied here on `generate`; `FEATURE_Name`/`FEATURE_VERSION` substituted) |
 
 (Paths are relative to the **project root** — four levels up from here.)
@@ -35,15 +35,17 @@ later feature can override an earlier one.
 ## Customising this feature
 
 - **Turn hooks on/off**: edit the `hook` map in
-  `.sdk/model/feature/debug.aon` (`<Stage>: active: true|false`).
+  `.sdk/model/feature/debug.aontu` (`<Stage>: active: true|false`).
 - **Change default activation**: set `config.options.active` in the same file.
 - **Dependencies**: edit `deps.<lang>` in the same file.
 - **Behaviour**: edit the runtime template under
   `.sdk/tm/js/src/feature/debug/`, then regenerate.
 
 After any change: `cd ../../../../.sdk && npm run generate` (add
-`npm run build` first if you changed a component). If a regenerated file
-shows a literal `FEATURE_Name`/`ProjectName`, delete it and regenerate.
+`npm run build` first if you changed a component).
+Each `npm run generate` rewrites every file it generates, so an edit
+made to generated output is lost, and deletes the files it generated before
+and no longer emits. A target or a phase switched off is left as it was.
 
 To author a **new** feature, copy this one's model + template shape — see the
 [project guide](../../../../AGENTS.md) and the

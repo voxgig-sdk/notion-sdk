@@ -1,6 +1,6 @@
 # Notion Lua — Agent Guide
 
-The Lua client for the Notion API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
+The Lua client for the Notion Pages and Databases API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
 
 > Paths below (`.sdk/…`) are relative to the **project root** — one level up
 > from this `lua/` directory.
@@ -12,6 +12,10 @@ cd ../.sdk
 npm run build        # only if you changed a component
 npm run generate     # refreshes this lua/ directory
 ```
+
+Each `npm run generate` rewrites every file it generates, so an edit
+made to generated output is lost, and deletes the files it generated before
+and no longer emits. A target or a phase switched off is left as it was.
 
 Then build and test the generated output:
 
@@ -27,30 +31,34 @@ make test
 
 | Source | Path | Edit when… |
 | --- | --- | --- |
-| Target definition | `.sdk/model/target/lua.aon` | deps, module, extension, phases change |
+| Target definition | `.sdk/model/target/lua.aontu` | deps, module, extension, phases change |
 | Templates | `.sdk/tm/lua/` | the file is the **same for every API** (runtime, transport, base classes) — copied verbatim with placeholder substitution |
 | Components | `.sdk/src/cmp/lua/` | the file's shape **depends on the API** (entities, constructor, README, tests) — TypeScript that walks the model |
 
 Decision rule: *same for every API → template; depends on the API →
 component.* After editing a component run `npm run build` before
 `npm run generate`; template-only edits just need `npm run generate`.
+`target add` and `feature add` copy templates and components into
+`.sdk/`, and merge toolchain updates into the copies this project has
+edited.
 
 ## Features in this target
 
-Each feature is a flat file in the `feature/` package. Its hooks and
-default activation come from `.sdk/model/feature/<name>.aon`; customise
-the runtime under `.sdk/tm/lua/feature/` and regenerate.
+Each feature's hooks and default activation come from
+`.sdk/model/feature/<name>.aontu`. Its runtime is generated from the template
+listed here: customise that and regenerate.
 
-| Feature | Runtime file | Active hooks |
+| Feature | Template | Active hooks |
 | --- | --- | --- |
-| **debug** — Request/response capture ring buffer for debugging | `feature/debug_feature.lua` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
-| **idempotency** — Idempotency keys for safe retries of mutating operations | `feature/idempotency_feature.lua` | `PreRequest` |
-| **metrics** — Statistics capture: per-operation counters and latency | `feature/metrics_feature.lua` | `PreDone`, `PrePoint`, `PreUnexpected` |
-| **paging** — Pagination signals for list operations | `feature/paging_feature.lua` | `PreRequest`, `PreResult` |
-| **ratelimit** — Client-side rate limiting via a token bucket | `feature/ratelimit_feature.lua` | — |
-| **retry** — Automatic retry of transient failures with exponential backoff | `feature/retry_feature.lua` | — |
-| **test** — In-memory mock transport for testing without a live server | `feature/test_feature.lua` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
-| **timeout** — Per-request timeout with transport abort | `feature/timeout_feature.lua` | — |
+| **debug** — Debug capture | `.sdk/tm/lua/feature/debug_feature.lua` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
+| **idempotency** — Idempotency | `.sdk/tm/lua/feature/idempotency_feature.lua` | `PreRequest` |
+| **metrics** — Metrics | `.sdk/tm/lua/feature/metrics_feature.lua` | `PreDone`, `PrePoint`, `PreUnexpected` |
+| **paging** — Paging | `.sdk/tm/lua/feature/paging_feature.lua` | `PreRequest`, `PreResult` |
+| **ratelimit** — Rate limiting | `.sdk/tm/lua/feature/ratelimit_feature.lua` | — |
+| **retry** — Retry | `.sdk/tm/lua/feature/retry_feature.lua` | — |
+| **station** — Station control surface binding for outbound integrations | `.sdk/tm/lua/feature/station/` | `PostConstruct`, `PreDone`, `PrePoint`, `PreUnexpected` |
+| **test** — Test transport | `.sdk/tm/lua/feature/test_feature.lua` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
+| **timeout** — Timeout | `.sdk/tm/lua/feature/timeout_feature.lua` | — |
 
 ---
 

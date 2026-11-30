@@ -1,6 +1,6 @@
 # Notion Python — Agent Guide
 
-The Python client for the Notion API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
+The Python client for the Notion Pages and Databases API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
 
 > Paths below (`.sdk/…`) are relative to the **project root** — one level up
 > from this `py/` directory.
@@ -12,6 +12,10 @@ cd ../.sdk
 npm run build        # only if you changed a component
 npm run generate     # refreshes this py/ directory
 ```
+
+Each `npm run generate` rewrites every file it generates, so an edit
+made to generated output is lost, and deletes the files it generated before
+and no longer emits. A target or a phase switched off is left as it was.
 
 Then build and test the generated output:
 
@@ -27,30 +31,34 @@ make test
 
 | Source | Path | Edit when… |
 | --- | --- | --- |
-| Target definition | `.sdk/model/target/py.aon` | deps, module, extension, phases change |
+| Target definition | `.sdk/model/target/py.aontu` | deps, module, extension, phases change |
 | Templates | `.sdk/tm/py/` | the file is the **same for every API** (runtime, transport, base classes) — copied verbatim with placeholder substitution |
 | Components | `.sdk/src/cmp/py/` | the file's shape **depends on the API** (entities, constructor, README, tests) — TypeScript that walks the model |
 
 Decision rule: *same for every API → template; depends on the API →
 component.* After editing a component run `npm run build` before
 `npm run generate`; template-only edits just need `npm run generate`.
+`target add` and `feature add` copy templates and components into
+`.sdk/`, and merge toolchain updates into the copies this project has
+edited.
 
 ## Features in this target
 
-Each feature is a flat file in the `feature/` package. Its hooks and
-default activation come from `.sdk/model/feature/<name>.aon`; customise
-the runtime under `.sdk/tm/py/feature/` and regenerate.
+Each feature's hooks and default activation come from
+`.sdk/model/feature/<name>.aontu`. Its runtime is generated from the template
+listed here: customise that and regenerate.
 
-| Feature | Runtime file | Active hooks |
+| Feature | Template | Active hooks |
 | --- | --- | --- |
-| **debug** — Request/response capture ring buffer for debugging | `feature/debug_feature.py` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
-| **idempotency** — Idempotency keys for safe retries of mutating operations | `feature/idempotency_feature.py` | `PreRequest` |
-| **metrics** — Statistics capture: per-operation counters and latency | `feature/metrics_feature.py` | `PreDone`, `PrePoint`, `PreUnexpected` |
-| **paging** — Pagination signals for list operations | `feature/paging_feature.py` | `PreRequest`, `PreResult` |
-| **ratelimit** — Client-side rate limiting via a token bucket | `feature/ratelimit_feature.py` | — |
-| **retry** — Automatic retry of transient failures with exponential backoff | `feature/retry_feature.py` | — |
-| **test** — In-memory mock transport for testing without a live server | `feature/test_feature.py` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
-| **timeout** — Per-request timeout with transport abort | `feature/timeout_feature.py` | — |
+| **debug** — Debug capture | `.sdk/tm/py/pkg/feature/debug_feature.py` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
+| **idempotency** — Idempotency | `.sdk/tm/py/pkg/feature/idempotency_feature.py` | `PreRequest` |
+| **metrics** — Metrics | `.sdk/tm/py/pkg/feature/metrics_feature.py` | `PreDone`, `PrePoint`, `PreUnexpected` |
+| **paging** — Paging | `.sdk/tm/py/pkg/feature/paging_feature.py` | `PreRequest`, `PreResult` |
+| **ratelimit** — Rate limiting | `.sdk/tm/py/pkg/feature/ratelimit_feature.py` | — |
+| **retry** — Retry | `.sdk/tm/py/pkg/feature/retry_feature.py` | — |
+| **station** — Station control surface binding for outbound integrations | `.sdk/tm/py/pkg/feature/station_feature.py` | `PostConstruct`, `PreDone`, `PrePoint`, `PreUnexpected` |
+| **test** — Test transport | `.sdk/tm/py/pkg/feature/test_feature.py` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
+| **timeout** — Timeout | `.sdk/tm/py/pkg/feature/timeout_feature.py` | — |
 
 ---
 

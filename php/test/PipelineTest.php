@@ -46,9 +46,9 @@ class PlClient
 // records the data it was given.
 class PlEntityItem
 {
-    public array $data = [];
+    public mixed $data = [];
 
-    public function data_set(array $d): void
+    public function data_set(mixed $d): void
     {
         $this->data = $d;
     }
@@ -117,8 +117,22 @@ class PipelineTest extends TestCase
         return ($err instanceof NotionError) ? $err->sdk_code : '';
     }
 
+    // An object is a map to the struct port, so it is a map to a cookie
+    // argument: its properties go out as pairs, read through the port.
+    public function test_prepare_headers_cookie_object(): void
+    {
+        $utility = self::utility();
+        $ctx = self::ctx([
+            'utility' => $utility,
+            'point' => ['args' => ['cookie' => [['name' => 'prefs', 'orig' => 'prefs', 'kind' => 'cookie']]]],
+            'reqmatch' => ['prefs' => (object) ['size' => 2, 'lang' => 'en gb']],
+        ]);
+        $headers = ($utility->prepare_headers)($ctx);
+        $this->assertSame('lang=en%20gb; size=2', $headers['cookie'] ?? null);
+    }
 
-    // --- feature order (feature #2) -----------------------------------------
+
+    // --- feature order ------------------------------------------------------
     // options['feature'] accepts an ordered LIST (developer add-order) or a map
     // (defaults test-first); make_options records the resolved order in
     // __derived__.featureorder.
@@ -351,7 +365,7 @@ class PipelineTest extends TestCase
         $ctx = self::ctx([
             'entity' => $entity,
             'spec' => new NotionSpec(['step' => 's']),
-            'result' => new NotionResult(['ok' => true, 'resdata' => [['a' => 1], ['a' => 2]]]),
+            'result' => new NotionResult(['ok' => true, 'resdata' => [['a' => 1], 'b.md']]),
         ]);
         $ctx->op = new NotionOperation(['name' => 'list', 'entity' => 'x']);
         [$result, $err] = NotionMakeResult::call($ctx);
@@ -359,6 +373,7 @@ class PipelineTest extends TestCase
         $this->assertCount(2, $result->resdata);
         $this->assertCount(2, $entity->made);
         $this->assertSame(['a' => 1], $result->resdata[0]->data);
+        $this->assertSame('b.md', $result->resdata[1]->data);
     }
 
     public function test_make_result_empty_list_yields_empty_resdata(): void
@@ -496,6 +511,253 @@ class PipelineTest extends TestCase
     }
 
 
+    // A Django route answers its slashless form with a relative Location. The
+    // transport follows each hop, and answers a "manual" fetch with the 3xx.
+    // The server is a child process: PHP serves nothing while it waits.
+    public function test_fetcher_follows_a_relative_redirect(): void
+    {
+        if (!function_exists('proc_open')) {
+            $this->markTestSkipped('the server runs in a child process');
+        }
+        $server = <<<'SERVER'
+            $srv = stream_socket_server('tcp://127.0.0.1:0');
+            fwrite(STDOUT, explode(':', stream_socket_get_name($srv, false))[1] . "\n");
+            fflush(STDOUT);
+            $moved = ['/redirect/r1' => [301, '/redirect/r1/'], '/redirect/r1/' => [308, 'done']];
+            for ($i = 0; $i < 4 && ($sock = @stream_socket_accept($srv, 20)); $i++) {
+                $path = explode(' ', (string)fgets($sock))[1] ?? '';
+                while (!in_array(fgets($sock), ["\r\n", "\n", false], true)) {
+                }
+                fwrite(STDOUT, $path . "\n");
+                $hop = $moved[$path] ?? null;
+                $body = '/redirect/r1/done' === $path ? '{"id":"r1"}' : '';
+                fwrite($sock, 'HTTP/1.1 ' . ($hop[0] ?? ('' === $body ? 404 : 200)) . " X\r\n"
+                    . (null === $hop ? '' : "Location: {$hop[1]}\r\n") . "Content-Type: application/json\r\n"
+                    . 'Content-Length: ' . strlen($body) . "\r\nConnection: close\r\n\r\n" . $body);
+                fclose($sock);
+            }
+            SERVER;
+        $proc = proc_open([PHP_BINARY, '-r', $server], [1 => ['pipe', 'w']], $pipes);
+        try {
+            $base = 'http://127.0.0.1:' . trim((string)fgets($pipes[1]));
+            $client = new NotionSDK(['base' => $base]);
+            $utility = $client->get_utility();
+            $ctx = ($utility->make_context)(['opname' => 'load', 'client' => $client,
+                'utility' => $utility], null);
+
+            [$res, $err] = ($utility->fetcher)($ctx, $base . '/redirect/r1', ['method' => 'GET', 'headers' => []]);
+            $this->assertNull($err);
+            $this->assertSame(200, $res['status']);
+            $this->assertSame(['id' => 'r1'], ($res['json'])());
+
+            [$manual, $merr] = ($utility->fetcher)($ctx, $base . '/redirect/r1',
+                ['method' => 'GET', 'headers' => [], 'redirect' => 'manual']);
+            $this->assertNull($merr);
+            $this->assertSame(301, $manual['status']);
+            $this->assertSame("/redirect/r1\n/redirect/r1/\n/redirect/r1/done\n/redirect/r1\n",
+                stream_get_contents($pipes[1]));
+        } finally {
+            proc_terminate($proc);
+            proc_close($proc);
+        }
+    }
+
+
+    private const REDIRECT_SECRET = 'REDIRECT-SECRET-q7w3e9r1';
+    private const REDIRECT_CREDENTIALS = ['authorization', 'cookie', 'x-api-key', 'private-token', 'x-acme-auth'];
+
+    // x-acme-auth is not a sensitive name: a credential by the value it holds.
+    private static function redirect_headers(): array
+    {
+        return [
+            'authorization' => 'Bearer ' . self::REDIRECT_SECRET,
+            'cookie' => 'sid=' . self::REDIRECT_SECRET,
+            'x-api-key' => self::REDIRECT_SECRET,
+            'private-token' => 'pt-12345',
+            'x-acme-auth' => 'v1 ' . self::REDIRECT_SECRET,
+            'x-tenant' => 'acme',
+        ];
+    }
+
+    // The API's origin redirects; the other origin, another port, records what
+    // reaches it. Both listen in one child process, which prints each request
+    // before it answers. The secret is registered as a caller's is: as the
+    // apikey. $run is handed a fetch answering [res, err, what arrived].
+    private function with_redirect_origins(array $options, callable $run): void
+    {
+        if (!function_exists('proc_open')) {
+            $this->markTestSkipped('the servers run in a child process');
+        }
+        $server = <<<'SERVER'
+            $api = stream_socket_server('tcp://127.0.0.1:0');
+            $other = stream_socket_server('tcp://127.0.0.1:0');
+            $port = fn($srv) => explode(':', stream_socket_get_name($srv, false))[1];
+            $otherbase = 'http://127.0.0.1:' . $port($other);
+            fwrite(STDOUT, $port($api) . "\n");
+            fflush(STDOUT);
+            $routes = ['/out' => [302, $otherbase . '/landed'], '/out307' => [307, $otherbase . '/landed'],
+                '/in' => [302, '/landed']];
+            for (;;) {
+                $ready = [$api, $other];
+                $none = null;
+                if (!stream_select($ready, $none, $none, 20)) {
+                    break;
+                }
+                foreach ($ready as $srv) {
+                    $sock = stream_socket_accept($srv, 5);
+                    [$method, $path] = explode(' ', (string)fgets($sock)) + [1 => ''];
+                    $headers = [];
+                    while (!in_array($line = fgets($sock), ["\r\n", "\n", false], true)) {
+                        [$name, $value] = explode(':', $line, 2) + [1 => ''];
+                        $headers[strtolower($name)] = trim($value);
+                    }
+                    $length = (int)($headers['content-length'] ?? 0);
+                    $sent = 0 < $length ? (string)stream_get_contents($sock, $length) : '';
+                    fwrite(STDOUT, json_encode(['where' => $srv === $api ? 'api' : 'other', 'method' => $method,
+                        'path' => $path, 'headers' => $headers, 'body' => $sent]) . "\n");
+                    fflush(STDOUT);
+                    $hop = $srv === $api ? ($routes[$path] ?? null) : null;
+                    $body = null === $hop ? '{"id":"r1"}' : '';
+                    fwrite($sock, 'HTTP/1.1 ' . ($hop[0] ?? 200) . " X\r\n"
+                        . (null === $hop ? '' : "Location: {$hop[1]}\r\n") . "Content-Type: application/json\r\n"
+                        . 'Content-Length: ' . strlen($body) . "\r\nConnection: close\r\n\r\n" . $body);
+                    fclose($sock);
+                }
+            }
+            SERVER;
+        $proc = proc_open([PHP_BINARY, '-r', $server], [1 => ['pipe', 'w']], $pipes);
+        try {
+            $base = 'http://127.0.0.1:' . trim((string)fgets($pipes[1]));
+            stream_set_blocking($pipes[1], false);
+            $client = new NotionSDK(['base' => $base, 'apikey' => self::REDIRECT_SECRET] + $options);
+            $utility = $client->get_utility();
+            $ctx = ($utility->make_context)(['opname' => 'load'], $client->get_root_ctx());
+            $run(function (string $path, array $fetchdef) use ($utility, $ctx, $base, $pipes): array {
+                [$res, $err] = ($utility->fetcher)($ctx, $base . $path, $fetchdef);
+                $arrived = [];
+                while (false !== ($line = fgets($pipes[1]))) {
+                    $arrived[] = json_decode($line, true);
+                }
+                return [$res, $err, $arrived];
+            });
+        } finally {
+            proc_terminate($proc);
+            proc_close($proc);
+        }
+    }
+
+    private static function arrivals(array $arrived): array
+    {
+        return array_map(fn($a) => $a['where'] . ' ' . $a['path'], $arrived);
+    }
+
+    private function assert_redirect_to_another_origin(array $options): void
+    {
+        $this->with_redirect_origins($options, function (callable $fetch): void {
+            [$res, $err, $arrived] = $fetch('/out', ['method' => 'GET', 'headers' => self::redirect_headers()]);
+            $this->assertNull($err);
+            $this->assertSame(200, $res['status']);
+            $this->assertSame(['api /out', 'other /landed'], self::arrivals($arrived));
+            foreach (self::REDIRECT_CREDENTIALS as $name) {
+                $this->assertArrayHasKey($name, $arrived[0]['headers'], "the API itself was not sent {$name}");
+                $this->assertArrayNotHasKey($name, $arrived[1]['headers'], "another origin was sent {$name}");
+            }
+            $this->assertSame('acme', $arrived[1]['headers']['x-tenant'] ?? null);
+            $this->assertStringNotContainsString(self::REDIRECT_SECRET, json_encode($arrived[1]['headers']));
+        });
+    }
+
+    public function test_fetcher_redirect_to_another_origin_carries_no_credential(): void
+    {
+        $this->assert_redirect_to_another_origin([]);
+    }
+
+    public function test_fetcher_redirect_to_another_origin_with_clean_off(): void
+    {
+        $this->assert_redirect_to_another_origin(['clean' => ['active' => false]]);
+    }
+
+    public function test_fetcher_redirect_on_the_same_origin_keeps_headers(): void
+    {
+        $this->with_redirect_origins([], function (callable $fetch): void {
+            [$res, $err, $arrived] = $fetch('/in', ['method' => 'GET', 'headers' => self::redirect_headers()]);
+            $this->assertNull($err);
+            $this->assertSame(200, $res['status']);
+            $this->assertSame(['api /in', 'api /landed'], self::arrivals($arrived));
+            foreach ([...self::REDIRECT_CREDENTIALS, 'x-tenant'] as $name) {
+                $this->assertArrayHasKey($name, $arrived[1]['headers'], "the same origin lost {$name}");
+            }
+        });
+    }
+
+    // A PUT follows nothing. A GET follows, and the transport sends the body
+    // it is given.
+    public function test_fetcher_redirect_keeps_a_body_on_its_origin(): void
+    {
+        $this->with_redirect_origins([], function (callable $fetch): void {
+            $body = 'BODY-' . self::REDIRECT_SECRET;
+            foreach (['PUT', 'GET'] as $method) {
+                [$res, $err, $arrived] = $fetch('/out307',
+                    ['method' => $method, 'headers' => self::redirect_headers(), 'body' => $body]);
+                $this->assertNull($err);
+                $this->assertSame(307, $res['status'], $method);
+                $this->assertSame(['api /out307'], self::arrivals($arrived), $method);
+                $this->assertSame($body, $arrived[0]['body']);
+            }
+        });
+    }
+
+
+    // The guard writes to STDERR, so it is read from a child process. Nothing
+    // listens on port 9: a request the guard let through fails there.
+    public function test_get_only_guard_prints_no_query_credential(): void
+    {
+        if (!function_exists('proc_open')) {
+            $this->markTestSkipped('the guard is read from a child process');
+        }
+        $sdk = realpath(__DIR__ . '/../notion_sdk.php');
+        $code = 'require ' . var_export($sdk, true) . ';'
+            . ' $client = new NotionSDK(["base" => "http://127.0.0.1:9"]);'
+            . ' $utility = $client->get_utility();'
+            . ' $ctx = ($utility->make_context)(["opname" => "create", "client" => $client,'
+            . ' "utility" => $utility], null);'
+            . ' $url = "http://127.0.0.1:9/planet/p1?apikey=GUARDKEY01&x=1";'
+            . ' [, $err] = ($utility->fetcher)($ctx, $url, ["method" => "POST"]);'
+            . ' echo $err->sdk_code, " ", $err->msg, "\n";'
+            . ' [, $geterr] = ($utility->fetcher)($ctx, $url, ["method" => "GET"]);'
+            . ' echo $geterr instanceof NotionError ? $geterr->sdk_code : "sent";';
+        $env = array_merge(getenv(), ['VOXGIG_GETONLY_GUARD' => 'TRUE']);
+        $proc = proc_open([PHP_BINARY, '-r', $code],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        $out = stream_get_contents($pipes[1]);
+        $errout = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($proc);
+
+        $this->assertStringContainsString('[GET-ONLY GUARD] blocked POST /planet/p1', $errout);
+        $this->assertStringStartsWith('fetch_getonly_block [GET-ONLY GUARD] blocked POST /planet/p1', $out);
+        $this->assertStringEndsWith("\nsent", $out);
+        $this->assertStringNotContainsString('GUARDKEY01', $errout);
+        $this->assertStringNotContainsString('GUARDKEY01', $out);
+    }
+
+    // The struct port's UNDEF sentinel is one object per process, and the
+    // struct corpus writes into it: no client may take it for a fetcher.
+    public function test_fetcher_without_system_fetch_uses_the_default_transport(): void
+    {
+        $sentinel = \Voxgig\Struct\Struct::undef();
+        $sentinel->pipelinetest = true;
+        try {
+            $client = new NotionSDK(['base' => 'http://localhost:8080']);
+            $this->assertArrayNotHasKey('fetch', $client->options['system'] ?? []);
+            $this->assertNull(NotionFetcher::systemFetch($client->options_map()));
+            $this->assertTrue(NotionFetcher::usesDefault(self::ctx(['client' => $client])));
+        } finally {
+            unset($sentinel->pipelinetest);
+        }
+    }
+
     // --- make_fetch_def ----------------------------------------------------------
 
     public function test_make_fetch_def_guards_a_missing_spec(): void
@@ -611,59 +873,184 @@ class PipelineTest extends TestCase
 
     // --- prepare_auth ------------------------------------------------------------
 
-    private static function auth_ctx(array $options, ?array $headers): NotionContext
+    /**
+     * A cookie credential as prepare_auth writes it: `<scheme>=K` for the
+     * probe key, with no scheme prefix and nothing else in the bag.
+     */
+    private const COOKIE_PAIR = '/^[^=;]+=K$/';
+
+    private static function auth_ctx(array $options, ?NotionSpec $spec): NotionContext
     {
         $client = new PlClient($options);
         return self::ctx([
             'client' => $client,
-            'spec' => $headers === null ? null : new NotionSpec(['headers' => $headers]),
+            'spec' => $spec,
         ]);
+    }
+
+    private static function auth_bags(): NotionSpec
+    {
+        return new NotionSpec(['headers' => [], 'query' => []]);
+    }
+
+    /**
+     * `basic: false` is explicit: an HTTP Basic API's generated config carries
+     * `auth.basic: true`, and a client that merges it in takes a branch that
+     * needs a secret as well. With none supplied that branch deliberately
+     * writes nothing, which the probe would read as a public API.
+     */
+    private static function auth_block(string $prefix): array
+    {
+        return ['prefix' => $prefix, 'basic' => false];
+    }
+
+    /**
+     * Run prepare_auth with both containers present and see which one the
+     * generated utility writes to, and under what name. Null means this SDK
+     * places no credential at all - a public API - which is a legitimate
+     * shape, and the tests below assert exactly that instead. `pair` is the
+     * `<scheme>=` lead-in of a COOKIE credential, which rides the header bag
+     * under the key `cookie` instead of taking a header of its own.
+     *
+     * @return array{where:string,name:string,value:mixed,pair:string}|null
+     */
+    private static function auth_probe(array $options): ?array
+    {
+        $ctx = self::auth_ctx($options, self::auth_bags());
+        NotionPrepareAuth::call($ctx);
+        foreach (['headers', 'query'] as $where) {
+            // A cookie credential rides the header bag, because a cookie IS
+            // a header.
+            $bag = 'query' === $where ? $ctx->spec->query : $ctx->spec->headers;
+            foreach ($bag as $name => $value) {
+                $pair = '';
+                if ('headers' === $where && 'cookie' === $name && is_string($value)
+                    && 1 === preg_match(self::COOKIE_PAIR, $value)) {
+                    $pair = substr($value, 0, -1);
+                }
+                return ['where' => $where, 'name' => $name, 'value' => $value, 'pair' => $pair];
+            }
+        }
+        return null;
+    }
+
+    /** @return array{where:string,name:string,value:mixed,pair:string}|null */
+    private static function auth_credential(): ?array
+    {
+        return self::auth_probe(
+            ['apikey' => 'K', 'auth' => self::auth_block('Bearer')]);
+    }
+
+    /**
+     * Every credential this SDK could possibly place: both credentials and
+     * Basic switched on, so whichever branch the API has, something lands
+     * unless the API is public.
+     *
+     * @return array{where:string,name:string,value:mixed,pair:string}|null
+     */
+    private static function auth_any_credential(): ?array
+    {
+        return self::auth_probe([
+            'apikey' => 'K', 'secret' => 'S',
+            'auth' => ['prefix' => 'Bearer', 'basic' => true],
+        ]);
+    }
+
+    /** @return array{0:mixed,1:bool} the value left in the credential slot, and whether it is there */
+    private static function auth_placed(array $options, $seed = null): array
+    {
+        $cred = self::auth_credential();
+        $spec = self::auth_bags();
+        if (null !== $cred && null !== $seed) {
+            // Seed what prepare_auth would have written: pair is the
+            // "<scheme>=" lead-in for a cookie and '' for a header or query,
+            // so a clearing case removes a credential this SDK owns rather
+            // than a cookie the caller put there.
+            $seeded = $cred['pair'] . $seed;
+            if ('query' === $cred['where']) {
+                $spec->query[$cred['name']] = $seeded;
+            } else {
+                $spec->headers[$cred['name']] = $seeded;
+            }
+        }
+        $ctx = self::auth_ctx($options, $spec);
+        NotionPrepareAuth::call($ctx);
+        if (null === $cred) {
+            return [null, false];
+        }
+        $bag = 'query' === $cred['where'] ? $ctx->spec->query : $ctx->spec->headers;
+        return [$bag[$cred['name']] ?? null, array_key_exists($cred['name'], $bag)];
     }
 
     public function test_prepare_auth_guards_a_missing_spec(): void
     {
-        $ctx = self::auth_ctx(['auth' => ['prefix' => ''], 'apikey' => 'K'], null);
+        $ctx = self::auth_ctx(['auth' => self::auth_block(''), 'apikey' => 'K'], null);
         [, $err] = NotionPrepareAuth::call($ctx);
         $this->assertSame('auth_no_spec', self::code($err));
     }
 
-    public function test_prepare_auth_an_apikey_with_a_prefix_is_space_joined(): void
+    /**
+     * Without this the cases below cannot fail for an SDK whose credential the
+     * probe misses: every one of them takes the public-API path instead.
+     */
+    public function test_prepare_auth_probe_finds_the_credential_this_sdk_places(): void
     {
-        $ctx = self::auth_ctx(['apikey' => 'K', 'auth' => ['prefix' => 'Bearer']], []);
-        [, $err] = NotionPrepareAuth::call($ctx);
-        $this->assertNull($err);
-        $this->assertSame('Bearer K', $ctx->spec->headers['authorization']);
+        $this->assertSame(
+            null === self::auth_credential(), null === self::auth_any_credential());
+    }
+
+    public function test_prepare_auth_places_the_apikey_where_this_api_puts_it(): void
+    {
+        $cred = self::auth_credential();
+        if (null === $cred) {
+            // A public API places nothing, and that is the whole assertion.
+            [, $has] = self::auth_placed(['apikey' => 'K', 'auth' => self::auth_block('Bearer')]);
+            $this->assertFalse($has);
+            return;
+        }
+        $this->assertContains($cred['where'], ['headers', 'query']);
+        if ('' !== $cred['pair']) {
+            // A cookie credential is a `<scheme>=<key>` pair, and the scheme
+            // name leaves no room for the option's prefix.
+            // preg_match rather than assertMatchesRegularExpression, which
+            // PHPUnit 8 does not have.
+            $this->assertSame(1, preg_match(self::COOKIE_PAIR, (string) $cred['value']),
+                (string) $cred['value']);
+            return;
+        }
+        // A header credential is prefix-joined; a query credential is the raw
+        // key, because a query parameter has nowhere to put a scheme name.
+        $this->assertSame('query' === $cred['where'] ? 'K' : 'Bearer K', $cred['value']);
     }
 
     public function test_prepare_auth_a_raw_apikey_goes_in_as_is(): void
     {
-        $ctx = self::auth_ctx(['apikey' => 'K', 'auth' => ['prefix' => '']], []);
-        NotionPrepareAuth::call($ctx);
-        $this->assertSame('K', $ctx->spec->headers['authorization']);
+        [$value, $has] = self::auth_placed(['apikey' => 'K', 'auth' => self::auth_block('')]);
+        $cred = self::auth_credential();
+        if (null === $cred) {
+            $this->assertFalse($has);
+            return;
+        }
+        $this->assertSame($cred['pair'] . 'K', $value);
     }
 
-    public function test_prepare_auth_an_empty_apikey_drops_the_header(): void
+    public function test_prepare_auth_an_empty_apikey_drops_the_credential(): void
     {
-        $ctx = self::auth_ctx(
-            ['apikey' => '', 'auth' => ['prefix' => 'Bearer']],
-            ['authorization' => 'stale']
-        );
-        NotionPrepareAuth::call($ctx);
-        $this->assertArrayNotHasKey('authorization', $ctx->spec->headers);
+        [, $has] = self::auth_placed(
+            ['apikey' => '', 'auth' => self::auth_block('Bearer')], 'stale');
+        $this->assertFalse($has);
     }
 
-    public function test_prepare_auth_a_public_api_drops_the_header(): void
+    public function test_prepare_auth_a_public_api_drops_the_credential(): void
     {
-        $ctx = self::auth_ctx(['apikey' => 'K'], ['authorization' => 'stale']);
-        NotionPrepareAuth::call($ctx);
-        $this->assertArrayNotHasKey('authorization', $ctx->spec->headers);
+        [, $has] = self::auth_placed(['apikey' => 'K'], 'stale');
+        $this->assertFalse($has);
     }
 
-    public function test_prepare_auth_a_missing_apikey_option_drops_the_header(): void
+    public function test_prepare_auth_a_missing_apikey_option_drops_the_credential(): void
     {
-        $ctx = self::auth_ctx(['auth' => ['prefix' => 'Bearer']], ['authorization' => 'stale']);
-        NotionPrepareAuth::call($ctx);
-        $this->assertArrayNotHasKey('authorization', $ctx->spec->headers);
+        [, $has] = self::auth_placed(['auth' => self::auth_block('Bearer')], 'stale');
+        $this->assertFalse($has);
     }
 
 

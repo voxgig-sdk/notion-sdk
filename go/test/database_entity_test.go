@@ -16,6 +16,13 @@ import (
 	vs "github.com/voxgig-sdk/notion-sdk/go/utility/struct"
 )
 
+// main.kit.test.live.strict is true (the default is true): a live
+// request that fails, or a live test missing an input it needs,
+// fails the test.
+// An account with no record for a test to read skips it either way.
+const databaseEntityLiveStrict = true
+
+
 func TestDatabaseEntity(t *testing.T) {
 	t.Run("instance", func(t *testing.T) {
 		testsdk := sdk.TestSDK(nil, nil)
@@ -25,7 +32,21 @@ func TestDatabaseEntity(t *testing.T) {
 		}
 	})
 
-	t.Run("basic", func(t *testing.T) {
+	t.Run("validate", func(t *testing.T) {
+		if !fhHasFeature("validate") {
+			t.Skip("feature not present in this SDK: validate")
+		}
+		client := sdk.TestSDK(nil, map[string]any{
+			"feature": map[string]any{"validate": map[string]any{"active": true}},
+		})
+		_, err := client.Database(nil).Load(map[string]any{"id": 1}, nil)
+		if sdkerr, ok := err.(*core.NotionError); !ok || "validate_failed" != sdkerr.Code {
+			t.Fatalf("expected validate_failed, got %v", err)
+		}
+	})
+
+	t.Run("basic", func(tt *testing.T) {
+		var t testing.TB = tt
 		setup := databaseBasicSetup(nil)
 		// Per-op sdk-test-control.json skip — basic test exercises a flow
 		// with multiple ops; skipping any op skips the whole flow.
@@ -42,14 +63,20 @@ func TestDatabaseEntity(t *testing.T) {
 				return
 			}
 		}
-		// The basic flow consumes synthetic IDs from the fixture. In live mode
-		// without an *_ENTID env override, those IDs hit the live API and 4xx.
-		if setup.syntheticOnly {
-			t.Skip("live entity test uses synthetic IDs from fixture — set NOTION_TEST_DATABASE_ENTID JSON to run live")
+		if setup.live && os.Getenv("VOXGIG_GETONLY_GUARD") == "TRUE" {
+			t.Log("LIVE STEP {\"id\":\"database.create.0\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs POST /databases\"}")
+			t.Log("LIVE STEP {\"id\":\"database.update.1\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs PATCH /databases/{id}\"}")
+			t.Log("LIVE STEP {\"id\":\"database.load.2\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: reads a record only database.create.0 gives\"}")
+			t.Skip("Live coverage incomplete: database.create.0 excluded (GET-only live run: needs POST /databases); database.update.1 excluded (GET-only live run: needs PATCH /databases/{id}); database.load.2 excluded (GET-only live run: reads a record only database.create.0 gives)")
 			return
 		}
-		client := setup.client
 
+		client := setup.client
+		_ = client
+
+		if setup.live {
+			livePace()
+		}
 		// CREATE
 		databaseRef01Ent := client.Database(nil)
 		databaseRef01Data := core.ToMapAny(vs.GetProp(
@@ -67,6 +94,9 @@ func TestDatabaseEntity(t *testing.T) {
 			t.Fatal("expected created entity to have an id")
 		}
 
+		if setup.live {
+			livePace()
+		}
 		// UPDATE
 		databaseRef01DataUp0Up := map[string]any{
 			"id": databaseRef01Data["id"],
@@ -84,13 +114,16 @@ func TestDatabaseEntity(t *testing.T) {
 		if databaseRef01ResdataUp0 == nil {
 			t.Fatal("expected update result to be a map")
 		}
-		if databaseRef01ResdataUp0["id"] != databaseRef01DataUp0Up["id"] {
+		if !liveSameId(databaseRef01ResdataUp0["id"], databaseRef01DataUp0Up["id"]) {
 			t.Fatal("expected update result id to match")
 		}
 		if databaseRef01ResdataUp0[databaseRef01MarkdefUp0Name] != databaseRef01MarkdefUp0Value {
 			t.Fatalf("expected %s to be updated, got %v", databaseRef01MarkdefUp0Name, databaseRef01ResdataUp0[databaseRef01MarkdefUp0Name])
 		}
 
+		if setup.live {
+			livePace()
+		}
 		// LOAD
 		databaseRef01MatchDt0 := map[string]any{
 			"id": databaseRef01Data["id"],
@@ -103,7 +136,7 @@ func TestDatabaseEntity(t *testing.T) {
 		if databaseRef01DataDt0LoadResult == nil {
 			t.Fatal("expected load result to be a map")
 		}
-		if databaseRef01DataDt0LoadResult["id"] != databaseRef01Data["id"] {
+		if !liveSameId(databaseRef01DataDt0LoadResult["id"], databaseRef01Data["id"]) {
 			t.Fatal("expected load result id to match")
 		}
 
@@ -144,9 +177,8 @@ func databaseBasicSetup(extra map[string]any) *entityTestSetup {
 		},
 	)
 
-	// Detect ENTID env override before envOverride consumes it. When live
-	// mode is on without a real override, the basic test runs against synthetic
-	// IDs from the fixture and 4xx's. Surface this so the test can skip.
+	// Whether *_ENTID supplied the idmap, read before envOverride consumes it:
+	// without it, the ids a live flow binds are the fixture's synthetic ones.
 	entidEnvRaw := os.Getenv("NOTION_TEST_DATABASE_ENTID")
 	idmapOverridden := entidEnvRaw != "" && strings.HasPrefix(strings.TrimSpace(entidEnvRaw), "{")
 
@@ -181,7 +213,7 @@ func databaseBasicSetup(extra map[string]any) *entityTestSetup {
 			},
 			extraOpts,
 		})
-		client = sdk.NewNotionSDK(core.ToMapAny(mergedOpts))
+		client = newClient(core.ToMapAny(mergedOpts))
 	}
 
 	live := env["NOTION_TEST_LIVE"] == "TRUE"

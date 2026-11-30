@@ -1,6 +1,6 @@
 # Notion C — Agent Guide
 
-The C client for the Notion API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
+The C client for the Notion Pages and Databases API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
 
 > Paths below (`.sdk/…`) are relative to the **project root** — one level up
 > from this `c/` directory.
@@ -12,6 +12,10 @@ cd ../.sdk
 npm run build        # only if you changed a component
 npm run generate     # refreshes this c/ directory
 ```
+
+Each `npm run generate` rewrites every file it generates, so an edit
+made to generated output is lost, and deletes the files it generated before
+and no longer emits. A target or a phase switched off is left as it was.
 
 Then build and test the generated output:
 
@@ -26,30 +30,34 @@ make test
 
 | Source | Path | Edit when… |
 | --- | --- | --- |
-| Target definition | `.sdk/model/target/c.aon` | deps, module, extension, phases change |
+| Target definition | `.sdk/model/target/c.aontu` | deps, module, extension, phases change |
 | Templates | `.sdk/tm/c/` | the file is the **same for every API** (runtime, transport, base classes) — copied verbatim with placeholder substitution |
 | Components | `.sdk/src/cmp/c/` | the file's shape **depends on the API** (entities, constructor, README, tests) — TypeScript that walks the model |
 
 Decision rule: *same for every API → template; depends on the API →
 component.* After editing a component run `npm run build` before
 `npm run generate`; template-only edits just need `npm run generate`.
+`target add` and `feature add` copy templates and components into
+`.sdk/`, and merge toolchain updates into the copies this project has
+edited.
 
 ## Features in this target
 
-Each feature is a flat file in the `feature/` package. Its hooks and
-default activation come from `.sdk/model/feature/<name>.aon`; customise
-the runtime under `.sdk/tm/c/feature/` and regenerate.
+Each feature's hooks and default activation come from
+`.sdk/model/feature/<name>.aontu`. Its runtime is generated from the template
+listed here: customise that and regenerate.
 
-| Feature | Runtime file | Active hooks |
+| Feature | Template | Active hooks |
 | --- | --- | --- |
-| **debug** — Request/response capture ring buffer for debugging | `feature/debug_feature.c` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
-| **idempotency** — Idempotency keys for safe retries of mutating operations | `feature/idempotency_feature.c` | `PreRequest` |
-| **metrics** — Statistics capture: per-operation counters and latency | `feature/metrics_feature.c` | `PreDone`, `PrePoint`, `PreUnexpected` |
-| **paging** — Pagination signals for list operations | `feature/paging_feature.c` | `PreRequest`, `PreResult` |
-| **ratelimit** — Client-side rate limiting via a token bucket | `feature/ratelimit_feature.c` | — |
-| **retry** — Automatic retry of transient failures with exponential backoff | `feature/retry_feature.c` | — |
-| **test** — In-memory mock transport for testing without a live server | `feature/test_feature.c` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
-| **timeout** — Per-request timeout with transport abort | `feature/timeout_feature.c` | — |
+| **debug** — Debug capture | `.sdk/tm/c/feature/debug.c` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
+| **idempotency** — Idempotency | `.sdk/tm/c/feature/idempotency.c` | `PreRequest` |
+| **metrics** — Metrics | `.sdk/tm/c/feature/metrics.c` | `PreDone`, `PrePoint`, `PreUnexpected` |
+| **paging** — Paging | `.sdk/tm/c/feature/paging.c` | `PreRequest`, `PreResult` |
+| **ratelimit** — Rate limiting | `.sdk/tm/c/feature/ratelimit.c` | — |
+| **retry** — Retry | `.sdk/tm/c/feature/retry.c` | — |
+| **station** — Station control surface binding for outbound integrations | `.sdk/tm/c/feature/station/` | `PostConstruct`, `PreDone`, `PrePoint`, `PreUnexpected` |
+| **test** — Test transport | `.sdk/tm/c/feature/test.c` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
+| **timeout** — Timeout | `.sdk/tm/c/feature/timeout.c` | — |
 
 ---
 

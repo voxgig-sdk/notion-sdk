@@ -1,8 +1,16 @@
 
 const { Spec } = require('../Spec')
+const { chosenMedia, declaredMedia } = require('./MediaUtility')
+const { allowed } = require('./PrepareMethodUtility')
 
 // Create request specificaton.
 function makeSpec(ctx) {
+  // A PreSpec hook (validate) rejects the operation by placing its error
+  // here; the pipeline raises it, and ctx.spec stays a request spec.
+  if (ctx.out.spec instanceof Error) {
+    return ctx.out.spec
+  }
+
   if (ctx.out.spec) {
     return ctx.spec = ctx.out.spec
   }
@@ -29,7 +37,7 @@ function makeSpec(ctx) {
 
   ctx.spec.method = prepareMethod(ctx)
 
-  if (!options.allow.method.includes(ctx.spec.method)) {
+  if (!allowed(options.allow.method, ctx.spec.method)) {
     return ctx.error('spec_method_allow', 'Method "' + ctx.spec.method +
       '" not allowed by SDK option allow.method value: "' + options.allow.method + '"')
   }
@@ -38,10 +46,24 @@ function makeSpec(ctx) {
   ctx.spec.query = prepareQuery(ctx)
   ctx.spec.headers = prepareHeaders(ctx)
 
+  // A call's accept names one declared response type, and wins over the client's.
+  if (null != ctx.ctrl.accept) {
+    const accept = chosenMedia(point, ctx.ctrl.accept)
+    if (null == accept) {
+      return ctx.error('spec_accept_undeclared', 'Accept "' + ctx.ctrl.accept +
+        '" is not a response type operation "' + ctx.op.name + '" declares (declared: ' +
+        (declaredMedia(point).join(', ') || 'none') + ').')
+    }
+    for (const key of Object.keys(ctx.spec.headers)) {
+      if ('accept' === key.toLowerCase()) delete ctx.spec.headers[key]
+    }
+    ctx.spec.headers.accept = accept
+  }
+
   if ('graphql' === point.kind) {
     // GraphQL addresses one endpoint: no path parts, no query string, and
     // the body carries the operation. prepareBody is skipped deliberately —
-    // it only emits a body for data-input ops (create/update), whereas every
+    // it builds only a REST body, whereas every
     // GraphQL op posts one, including load/list/remove.
     ctx.spec.body = utility.graphqlBody(ctx)
     ctx.spec.path = ''
@@ -61,9 +83,15 @@ function makeSpec(ctx) {
     ctx.ctrl.explain.spec = ctx.spec
   }
 
+  // Whatever prepareAuth sets in the query, under whichever name, is the
+  // credential; a key it leaves as it was is the caller's.
+  const query = { ...ctx.spec.query }
+
   const spec = prepareAuth(ctx)
 
   if (!(spec instanceof Error)) {
+    spec.authquery = Object.keys(spec.query || {})
+      .filter((key) => spec.query[key] !== query[key])
     ctx.spec = spec
   }
 

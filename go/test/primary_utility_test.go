@@ -3,7 +3,11 @@ package sdktest
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	sdk "github.com/voxgig-sdk/notion-sdk/go"
@@ -11,8 +15,6 @@ import (
 	vs "github.com/voxgig-sdk/notion-sdk/go/utility/struct"
 )
 
-// PENDING sections are the ones deliberately left empty in the shared corpus
-// (.sdk/test/primary/<name>.aon). Everything else MUST contribute cases.
 var pendingSections = map[string]bool{
 	"fetcher": true, "makeFetchDef": true, "makeResult": true,
 	"featureAdd": true, "featureHook": true, "featureInit": true,
@@ -37,12 +39,6 @@ func TestPrimaryUtility(t *testing.T) {
 		t.Fatal("primary section not found in test.json")
 	}
 
-	// Run one corpus section, failing loudly when it would run ZERO cases.
-	// A renamed section, a fixture that failed to compile, or an empty set
-	// used to report PASS while running zero assertions - the whole point
-	// of a shared oracle lost without a single red test. (The guard lives
-	// here rather than in the runner, which is vendored verbatim; the
-	// shared corpus is a v0 spec, and v0 tolerates an empty set.)
 	runsection := func(t *testing.T, name string, subject any) {
 		t.Helper()
 		section, _ := primary[name].(map[string]any)
@@ -282,10 +278,7 @@ func TestPrimaryUtility(t *testing.T) {
 
 	t.Run("fetcher-live", func(t *testing.T) {
 		calls := []map[string]any{}
-		liveClient := sdk.NewNotionSDK(map[string]any{
-			// Concrete base: a live construction must satisfy any server
-			// variables a templated base URL declares; a literal base
-			// sidesteps the requirement.
+		liveClient := newClient(map[string]any{
 			"base": "http://localhost:8080",
 			"system": map[string]any{
 				"fetch": func(url string, fetchdef map[string]any) (map[string]any, error) {
@@ -316,7 +309,7 @@ func TestPrimaryUtility(t *testing.T) {
 
 	t.Run("fetcher-blocked-test-mode", func(t *testing.T) {
 		// Create a live SDK then set mode to test (not using TestSDK, which installs test feature)
-		blockedClient := sdk.NewNotionSDK(map[string]any{
+		blockedClient := newClient(map[string]any{
 			"base": "http://localhost:8080",
 			"system": map[string]any{
 				"fetch": func(url string, fetchdef map[string]any) (map[string]any, error) {
@@ -339,6 +332,260 @@ func TestPrimaryUtility(t *testing.T) {
 			t.Error("expected error for test mode fetch")
 		} else if !strings.Contains(err.Error(), "blocked") {
 			t.Errorf("expected error containing 'blocked', got: %v", err)
+		}
+	})
+
+	// Nothing listens on port 9: a request the guard let through fails there.
+	// A Django route answers its slashless form with a relative Location. The
+	// transport follows each hop, and answers a "manual" fetch with the 3xx.
+	t.Run("fetcher-redirect", func(t *testing.T) {
+		var mu sync.Mutex
+		seen := []string{}
+		moved := map[string]struct {
+			code int
+			to   string
+		}{"/redirect/r1": {301, "/redirect/r1/"}, "/redirect/r1/": {308, "done"}}
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			seen = append(seen, r.URL.Path)
+			mu.Unlock()
+			if hop, ok := moved[r.URL.Path]; ok {
+				w.Header().Set("Location", hop.to)
+				w.WriteHeader(hop.code)
+				return
+			}
+			if r.URL.Path != "/redirect/r1/done" {
+				w.WriteHeader(404)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"id":"r1"}`)
+		}))
+		defer server.Close()
+
+		liveClient := newClient(map[string]any{"base": server.URL})
+		liveUtility := liveClient.GetUtility()
+		ctx := liveUtility.MakeContext(map[string]any{
+			"opname":  "load",
+			"client":  liveClient,
+			"utility": liveUtility,
+		}, nil)
+
+		res, err := liveUtility.Fetcher(ctx, server.URL+"/redirect/r1", map[string]any{"method": "GET", "headers": map[string]any{}})
+		resmap, _ := res.(map[string]any)
+		if err != nil || resmap["status"] != 200 {
+			t.Fatalf("expected the redirect followed to a 200, got: %v %v", res, err)
+		}
+		if body := resmap["json"].(func() any)(); vs.GetProp(body, "id") != "r1" {
+			t.Errorf("unexpected body: %v", body)
+		}
+		mu.Lock()
+		sent := strings.Join(seen, " ")
+		mu.Unlock()
+		if sent != "/redirect/r1 /redirect/r1/ /redirect/r1/done" {
+			t.Errorf("unexpected requests: %v", sent)
+		}
+
+		res, err = liveUtility.Fetcher(ctx, server.URL+"/redirect/r1",
+			map[string]any{"method": "GET", "headers": map[string]any{}, "redirect": "manual"})
+		if resmap, _ = res.(map[string]any); err != nil || resmap["status"] != 301 {
+			t.Errorf("expected a manual redirect answered by its 301, got: %v %v", res, err)
+		}
+	})
+
+	// The API's origin redirects; another port is another origin, and records
+	// what reaches it. A credential, under any name, is sent to neither that
+	// origin nor any hop after it, and a body is not sent on.
+	t.Run("fetcher-redirect-origin", func(t *testing.T) {
+		const secret = "REDIRECT-SECRET-q7w3e9r1"
+		type arrival struct {
+			line   string
+			body   string
+			header http.Header
+		}
+		var mu sync.Mutex
+		arrived := []arrival{}
+		apiURL, otherURL := "", ""
+		record := func(where string) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				mu.Lock()
+				arrived = append(arrived,
+					arrival{where + " " + r.Method + " " + r.URL.Path, string(body), r.Header.Clone()})
+				mu.Unlock()
+				hop, moved := map[string]struct {
+					code int
+					to   string
+				}{
+					"/out": {302, otherURL + "/landed"}, "/out307": {307, otherURL + "/landed"},
+					"/chain": {302, otherURL + "/in"}, "/back": {302, otherURL + "/home"},
+					"/home": {302, apiURL + "/landed"}, "/in": {302, "/landed"},
+					"/in307": {307, "/landed"}, "/round": {302, "/round"},
+				}[r.URL.Path]
+				if moved {
+					w.Header().Set("Location", hop.to)
+					w.WriteHeader(hop.code)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"id":"r1"}`)
+			}
+		}
+		api := httptest.NewServer(record("api"))
+		defer api.Close()
+		other := httptest.NewServer(record("other"))
+		defer other.Close()
+		apiURL, otherURL = api.URL, other.URL
+
+		headers := func(more map[string]any) map[string]any {
+			out := map[string]any{
+				"authorization": "Bearer " + secret,
+				"cookie":        "sid=" + secret,
+				"x-api-key":     secret,
+				"private-token": "pt-12345",
+				// Not a sensitive name: a credential by the value it holds.
+				"x-acme-auth": "v1 " + secret,
+				"x-tenant":    "acme",
+			}
+			for k, v := range more {
+				out[k] = v
+			}
+			return out
+		}
+		credentials := []string{"authorization", "cookie", "x-api-key", "private-token", "x-acme-auth"}
+
+		// The secret is registered as a caller's is: it is the client's apikey.
+		fetch := func(cleanactive bool, path string, fetchdef map[string]any) (int, []arrival) {
+			t.Helper()
+			liveClient := newClient(map[string]any{
+				"base": apiURL, "apikey": secret, "clean": map[string]any{"active": cleanactive},
+			})
+			liveUtility := liveClient.GetUtility()
+			ctx := liveUtility.MakeContext(map[string]any{"opname": "load"}, liveClient.GetRootCtx())
+			mu.Lock()
+			arrived = arrived[:0]
+			mu.Unlock()
+			res, err := liveUtility.Fetcher(ctx, apiURL+path, fetchdef)
+			resmap, _ := res.(map[string]any)
+			if err != nil || resmap == nil {
+				t.Fatalf("%s: expected a response, got: %v %v", path, res, err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			status, _ := resmap["status"].(int)
+			return status, append([]arrival{}, arrived...)
+		}
+		lines := func(got []arrival) string {
+			out := []string{}
+			for _, a := range got {
+				out = append(out, a.line)
+			}
+			return strings.Join(out, ", ")
+		}
+		// From `from` on, no request carries a credential; each still says
+		// whose it is, and nothing the client adds quotes the secret.
+		stripped := func(path string, got []arrival, from int) {
+			t.Helper()
+			for _, name := range credentials {
+				if "" == got[0].header.Get(name) {
+					t.Errorf("%s: the API itself was not sent %s", path, name)
+				}
+			}
+			for _, a := range got[from:] {
+				for _, name := range credentials {
+					if "" != a.header.Get(name) {
+						t.Errorf("%s: %s was sent %s", path, a.line, name)
+					}
+				}
+				if "acme" != a.header.Get("x-tenant") {
+					t.Errorf("%s: %s lost x-tenant", path, a.line)
+				}
+				if "" != a.header.Get("Referer") {
+					t.Errorf("%s: %s was told where the request came from: %s",
+						path, a.line, a.header.Get("Referer"))
+				}
+				if strings.Contains(fmt.Sprint(a.header), secret) {
+					t.Errorf("%s: %s was sent the secret: %v", path, a.line, a.header)
+				}
+			}
+		}
+
+		for _, cleanactive := range []bool{true, false} {
+			path := "/out?api_key=" + secret
+			status, got := fetch(cleanactive, path, map[string]any{"method": "GET", "headers": headers(nil)})
+			if 200 != status || "api GET /out, other GET /landed" != lines(got) {
+				t.Fatalf("%s: expected the hop to another origin followed, got: %v %s", path, status, lines(got))
+			}
+			stripped(path, got, 1)
+		}
+
+		status, got := fetch(true, "/chain", map[string]any{"method": "GET", "headers": headers(nil)})
+		if 200 != status || "api GET /chain, other GET /in, other GET /landed" != lines(got) {
+			t.Fatalf("/chain: expected both hops followed, got: %v %s", status, lines(got))
+		}
+		stripped("/chain", got, 1)
+
+		status, got = fetch(true, "/back", map[string]any{"method": "GET", "headers": headers(nil)})
+		if 200 != status || "api GET /back, other GET /home, api GET /landed" != lines(got) {
+			t.Fatalf("/back: expected both hops followed, got: %v %s", status, lines(got))
+		}
+		stripped("/back", got, 1)
+
+		status, got = fetch(true, "/in", map[string]any{"method": "GET", "headers": headers(nil)})
+		if 200 != status || "api GET /in, api GET /landed" != lines(got) {
+			t.Fatalf("/in: expected the hop on the same origin followed, got: %v %s", status, lines(got))
+		}
+		for _, name := range append([]string{"x-tenant"}, credentials...) {
+			if "" == got[1].header.Get(name) {
+				t.Errorf("/in: the same origin lost %s", name)
+			}
+		}
+
+		upload := func(body string) map[string]any {
+			return map[string]any{"method": "PUT", "body": body,
+				"headers": headers(map[string]any{"content-type": "audio/wav"})}
+		}
+		status, got = fetch(true, "/out307", upload("BODY-"+secret))
+		if 307 != status || "api PUT /out307" != lines(got) {
+			t.Errorf("/out307: expected the 307 and no body sent on, got: %v %s", status, lines(got))
+		}
+
+		status, got = fetch(true, "/in307", upload("BODY-1"))
+		if 200 != status || "api PUT /in307, api PUT /landed" != lines(got) ||
+			"BODY-1" != got[1].body || "audio/wav" != got[1].header.Get("content-type") {
+			t.Errorf("/in307: expected the method and the body kept, got: %v %s", status, lines(got))
+		}
+
+		status, got = fetch(true, "/round", map[string]any{"method": "GET", "headers": map[string]any{}})
+		if 302 != status || 6 != len(got) {
+			t.Errorf("/round: expected the last 302 past the hop limit, got: %v after %d", status, len(got))
+		}
+	})
+
+	t.Run("fetcher-getonly-guard", func(t *testing.T) {
+		liveClient := newClient(map[string]any{"base": "http://127.0.0.1:9"})
+		liveUtility := liveClient.GetUtility()
+		ctx := liveUtility.MakeContext(map[string]any{
+			"opname":  "create",
+			"client":  liveClient,
+			"utility": liveUtility,
+		}, nil)
+		url := "http://127.0.0.1:9/planet/p1?apikey=GUARDKEY01"
+		t.Setenv("VOXGIG_GETONLY_GUARD", "TRUE")
+
+		_, err := liveUtility.Fetcher(ctx, url, map[string]any{"method": "POST", "headers": map[string]any{}})
+		var sdkerr *sdk.NotionError
+		if !errors.As(err, &sdkerr) || sdkerr.Code != "fetch_getonly_block" {
+			t.Fatalf("expected fetch_getonly_block, got: %v", err)
+		}
+		if !strings.Contains(sdkerr.Msg, "[GET-ONLY GUARD] blocked POST /planet/p1") ||
+			strings.Contains(sdkerr.Msg, "GUARDKEY01") {
+			t.Errorf("unexpected guard message: %s", sdkerr.Msg)
+		}
+
+		_, err = liveUtility.Fetcher(ctx, url, map[string]any{"method": "GET", "headers": map[string]any{}})
+		if err == nil || errors.As(err, &sdkerr) {
+			t.Errorf("expected a GET to reach the closed port, got: %v", err)
 		}
 	})
 
@@ -439,7 +686,7 @@ func TestPrimaryUtility(t *testing.T) {
 			}, nil)
 			ctx.Client = client
 			ctx.Utility = utility
-			return utility.MakeOptions(ctx), nil
+			return utility.MakeOptions(ctx)
 		})
 	})
 
@@ -553,16 +800,6 @@ func TestPrimaryUtility(t *testing.T) {
 		})
 	})
 
-	// Was one hand-written case (the single-point path) covering one of this
-	// utility's seven branches, which is how the corpus fixture came to be
-	// marked deferred as "needs a real client". It does not: NewContext
-	// rebuilds Op from opname + entity + config, and Options can be supplied
-	// literally. Driven from the corpus now, so TS and Go assert the same
-	// branches.
-	//
-	// TS returns the error AS the value; Go returns it as a second result. The
-	// corpus says `match: out: code` for both, so the error is normalised to a
-	// map carrying its code here rather than forking the fixture per language.
 	t.Run("makePoint-basic", func(t *testing.T) {
 		runsection(t, "makePoint", func(args ...any) (any, error) {
 			ctxmap, _ := args[0].(map[string]any)
@@ -570,12 +807,6 @@ func TestPrimaryUtility(t *testing.T) {
 				ctxmap = map[string]any{}
 			}
 
-			// NewContext resolves Op from the ENTITY NAME, and reaches it
-			// through the Entity interface - a literal {name:...} map from the
-			// fixture is not one, so entname would be "" and every lookup would
-			// miss, reporting point_no_points for all seven cases. TS reads the
-			// same field with getprop and accepts the plain map. Swap in the
-			// package's minimal Entity so both ports resolve the same op.
 			if em, ok := ctxmap["entity"].(map[string]any); ok {
 				name, _ := em["name"].(string)
 				made := []any{}
@@ -634,7 +865,6 @@ func TestPrimaryUtility(t *testing.T) {
 
 			result := utility.Param(ctx, paramdef)
 
-			// The spec alias mutation is what mark 80 asserts on.
 			omniSyncCtx(args[0], ctx)
 
 			return result, nil
@@ -642,9 +872,32 @@ func TestPrimaryUtility(t *testing.T) {
 	})
 
 	t.Run("prepareAuth-basic", func(t *testing.T) {
+		// Read from the config, never from a probe: a probe that finds no
+		// credential is the regression this section exists to catch.
+		if options, _ := sdk.MakeConfig()["options"].(map[string]any); nil == options["auth"] {
+			t.Skip("this SDK's config declares no auth, so it places no credential")
+		}
+
 		setupOpts := getSpec(primary, "prepareAuth", "DEF", "setup", "a")
 		authClient := sdk.TestSDK(nil, setupOpts)
 		authUtility := authClient.GetUtility()
+
+		// The corpus writes the credential as `headers.authorization`: a
+		// PLACEHOLDER each runner points at the container and name this API
+		// actually uses. plAuthCredential (pipeline_test.go, same package)
+		// discovers both by running PrepareAuth once.
+		cred := plAuthCredential(t)
+		if cred == nil {
+			t.Fatal("prepareAuth placed no credential in headers or query")
+		}
+
+		// An absent section is runsection's report to make, not a nil-map write.
+		if section, has := primary["prepareAuth"].(map[string]any); has &&
+			("headers" != cred.where || "authorization" != cred.name) {
+			original := section["basic"]
+			section["basic"] = retargetAuth(original, cred)
+			defer func() { section["basic"] = original }()
+		}
 
 		runsection(t, "prepareAuth", func(args ...any) (any, error) {
 			ctx := omniCtx(args[0], authClient, authUtility)
@@ -695,10 +948,6 @@ func TestPrimaryUtility(t *testing.T) {
 		})
 	})
 
-	// Was two hand-written cases that had drifted out of the shared corpus
-	// (the preparePath fixture shipped as an empty `set: []`). Now driven by
-	// the corpus like every other section, so all ports assert the same
-	// separator/blank-segment behaviour.
 	t.Run("preparePath-basic", func(t *testing.T) {
 		runsection(t, "preparePath", func(args ...any) (any, error) {
 			ctx := omniCtx(args[0], client, utility)
@@ -821,6 +1070,43 @@ func (f *testInitFeature) Init(ctx *sdk.Context, options map[string]any) {
 	}
 }
 
+// A typed slice in the call's match is a list to the struct port, so a cookie
+// argument repeats its name for each item rather than sending the slice's
+// text.
+func TestPrepareHeadersCookieTypedSlice(t *testing.T) {
+	client := sdk.TestSDK(nil, nil)
+	utility := client.GetUtility()
+	ctx := makeTestCtx(client, utility, nil)
+	ctx.Point = map[string]any{
+		"args": map[string]any{"cookie": []any{
+			map[string]any{"name": "theme", "orig": "theme", "kind": "cookie"},
+		}},
+	}
+	ctx.Reqmatch = map[string]any{"theme": []string{"dark", "x y"}}
+	headers := utility.PrepareHeaders(ctx)
+	if "theme=dark; theme=x%20y" != headers["cookie"] {
+		t.Errorf("expected the slice as repeated pairs, got %v", headers["cookie"])
+	}
+}
+
+// A typed map is a map to a cookie argument as a typed slice is a list: its
+// keys go out as pairs, and replace the caller's cookies of those names.
+func TestPrepareHeadersCookieTypedMap(t *testing.T) {
+	client := sdk.TestSDK(nil, map[string]any{"headers": map[string]any{"Cookie": "lang=old; theme=dark"}})
+	utility := client.GetUtility()
+	ctx := makeTestCtx(client, utility, nil)
+	ctx.Point = map[string]any{
+		"args": map[string]any{"cookie": []any{
+			map[string]any{"name": "prefs", "orig": "prefs", "kind": "cookie"},
+		}},
+	}
+	ctx.Reqmatch = map[string]any{"prefs": map[string]string{"size": "2", "lang": "en gb"}}
+	headers := utility.PrepareHeaders(ctx)
+	if "theme=dark; lang=en%20gb; size=2" != headers["cookie"] {
+		t.Errorf("expected the map as its pairs, got %v", headers["cookie"])
+	}
+}
+
 // Helper: create basic test context
 func makeTestCtx(client *sdk.NotionSDK, utility *sdk.Utility, overrides map[string]any) *sdk.Context {
 	ctxmap := map[string]any{
@@ -855,3 +1141,38 @@ func makeTestFullCtx(client *sdk.NotionSDK, utility *sdk.Utility) *sdk.Context {
 
 // useVS prevents unused import error
 var _ = vs.Clone
+
+// retargetAuth rewrites the corpus's `headers` bag to the container this
+// SDK's PrepareAuth writes to, and the `authorization` key inside it to the
+// API's own credential name. Applied only to the prepareAuth section, so
+// real header assertions elsewhere are untouched.
+func retargetAuth(node any, cred *plAuthCred) any {
+	switch value := node.(type) {
+	case map[string]any:
+		out := map[string]any{}
+		for key, child := range value {
+			if "headers" == key {
+				bag := map[string]any{}
+				inner, _ := child.(map[string]any)
+				for bagkey, bagvalue := range inner {
+					name := bagkey
+					if "authorization" == bagkey {
+						name = cred.name
+					}
+					bag[name] = retargetAuth(bagvalue, cred)
+				}
+				out[cred.where] = bag
+			} else {
+				out[key] = retargetAuth(child, cred)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(value))
+		for index, child := range value {
+			out[index] = retargetAuth(child, cred)
+		}
+		return out
+	}
+	return node
+}

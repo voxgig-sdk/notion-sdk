@@ -9,8 +9,8 @@ require_once __DIR__ . '/BaseFeature.php';
 // stamps page/limit (or a cursor) into the request query; on the way back
 // (PreResult) it reads the server's pagination signals — a `Link:
 // rel="next"` header, `X-Page`/`X-Next-Page`/`X-Total-Count` headers, or
-// `next`/`cursor`/`nextCursor`/`hasMore` fields in the body — and records
-// them on `$ctx->result->paging`. A per-call `ctrl->paging` (page or
+// `next`/`cursor`/`nextCursor`/`hasMore` fields in the body (snake_case
+// forms too) — and records them on `$ctx->result->paging` and `ctrl->paging`. A per-call `ctrl->paging` (page or
 // cursor) takes priority over the stamped defaults; parameter names and
 // page size are configurable; `startPage` defaults to 1. Mirrors
 // ts/src/feature/paging/PagingFeature.ts.
@@ -68,11 +68,15 @@ class NotionPagingFeature extends NotionBaseFeature
 
         if (($paging['cursor'] ?? null) !== null) {
             $spec->query[$cursor_param] = $paging['cursor'];
+        } elseif (is_string($paging['next'] ?? null) && !self::_foreign($paging['next'], $spec->base)) {
+            self::_follow($spec, $paging['next']);
         } elseif (($spec->query[$page_param] ?? null) === null) {
             $start_page = is_numeric($this->options['startPage'] ?? null)
                 ? $this->options['startPage'] : 1;
-            $spec->query[$page_param] = ($paging['page'] ?? null) !== null
-                ? $paging['page'] : $start_page;
+            // A record written back by PreResult holds the page just fetched
+            // as "page" and the one to fetch as "nextPage", so nextPage wins.
+            $page = $paging['nextPage'] ?? $paging['page'] ?? null;
+            $spec->query[$page_param] = $page !== null ? $page : $start_page;
         }
 
         if (($this->options['limit'] ?? null) !== null
@@ -147,6 +151,7 @@ class NotionPagingFeature extends NotionBaseFeature
             'nextPage' => $this->_num($this->_header($headers, 'x-next-page')),
             'next' => null,
             'cursor' => null,
+            'foreign' => null,
             'hasMore' => false,
         ];
 
@@ -194,10 +199,17 @@ class NotionPagingFeature extends NotionBaseFeature
             }
         }
 
-        // Body-level cursors.
+        // Body-level signals; snake_case forms are read first so camelCase wins.
         if (is_array($body)) {
             if (($body['next'] ?? null) !== null) {
-                $paging['next'] = $paging['next'] ?? $body['next'];
+                if (self::_is_link($body['next'], $this->options['next'] ?? 'auto')) {
+                    $paging['next'] = $paging['next'] ?? $body['next'];
+                } else {
+                    $paging['cursor'] = $body['next'];
+                }
+            }
+            if (($body['next_cursor'] ?? null) !== null) {
+                $paging['cursor'] = $body['next_cursor'];
             }
             if (($body['cursor'] ?? null) !== null) {
                 $paging['cursor'] = $body['cursor'];
@@ -205,10 +217,30 @@ class NotionPagingFeature extends NotionBaseFeature
             if (($body['nextCursor'] ?? null) !== null) {
                 $paging['cursor'] = $body['nextCursor'];
             }
+            if ($paging['nextPage'] === null) {
+                $np = $body['nextPage'] ?? $body['next_page'] ?? null;
+                if (is_int($np) || is_float($np) || is_string($np)) {
+                    $paging['nextPage'] = $np;
+                }
+            }
+            if (is_bool($body['has_more'] ?? null)) {
+                $paging['hasMore'] = $body['has_more'];
+                $explicit_more = true;
+            }
             if (is_bool($body['hasMore'] ?? null)) {
                 $paging['hasMore'] = $body['hasMore'];
                 $explicit_more = true;
             }
+        }
+
+        // A link to another origin is recorded, never followed, and ends the walk.
+        $base = $ctx->spec !== null ? $ctx->spec->base : ($ctx->options['base'] ?? '');
+        if (is_string($paging['next']) && $ctx->spec !== null) {
+            $paging['next'] = self::_resolve($paging['next'], $ctx->spec->url ?? '');
+        }
+        if ($paging['next'] !== null && self::_foreign($paging['next'], $base)) {
+            $paging['foreign'] = $paging['next'];
+            $paging['next'] = null;
         }
 
         // Cursor presence only INFERS another page. When the server stated
@@ -223,9 +255,125 @@ class NotionPagingFeature extends NotionBaseFeature
                 || $paging['nextPage'] !== null;
         }
 
+        if ($paging['foreign'] !== null && $paging['cursor'] === null && $paging['nextPage'] === null) {
+            $paging['hasMore'] = false;
+        }
+
         $result->paging = $paging;
 
+        // PHP arrays are values, so the record lands on this call's Control
+        // rather than on an array the caller passed.
+        if ($ctx->ctrl !== null) {
+            $ctx->ctrl->paging = $paging;
+        }
+
         $this->client->_paging = ['last' => $paging];
+    }
+
+    private const ORIGIN = '~^[a-z][a-z0-9+.-]*://[^/?#]*~i';
+
+    // Under the `next` option's default, a URL or an absolute path is a link
+    // and anything else a cursor; `cursor` and `url` pin the reading.
+    private static function _is_link(mixed $next, mixed $mode): bool
+    {
+        if (!is_string($next)) {
+            return false;
+        }
+        return $mode === 'url' || ($mode !== 'cursor'
+            && (preg_match(self::ORIGIN, $next) === 1 || str_starts_with($next, '/')));
+    }
+
+    private static function _origin(mixed $text): string
+    {
+        return is_string($text) && preg_match(self::ORIGIN, $text, $m) === 1 ? strtolower($m[0]) : '';
+    }
+
+    private static function _foreign(mixed $link, mixed $base): bool
+    {
+        $origin = self::_origin($link);
+        return $origin !== '' && $origin !== self::_origin($base);
+    }
+
+    // RFC 3986 reference resolution against the URL of the request that
+    // returned the link, by hand: PHP has no resolver. A link on that URL's
+    // origin comes back as its path and query; an absolute link is left as
+    // the server wrote it.
+    private static function _resolve(string $link, mixed $url): string
+    {
+        if (!is_string($url) || $url === '' || preg_match('~^[a-z][a-z0-9+.-]*:~i', $link) === 1) {
+            return $link;
+        }
+        $link = explode('#', $link, 2)[0];
+        $origin = preg_match(self::ORIGIN, $url, $m) === 1 ? $m[0] : '';
+        if (str_starts_with($link, '//')) {
+            return $origin === '' ? $link : explode(':', $origin, 2)[0] . ':' . $link;
+        }
+        $from = explode('?', explode('#', substr($url, strlen($origin)), 2)[0], 2);
+        $ref = explode('?', $link, 2);
+        if ($ref[0] === '') {
+            $path = $from[0];
+            $query = count($ref) > 1 ? $ref[1] : ($from[1] ?? null);
+        } else {
+            $query = $ref[1] ?? null;
+            if (str_starts_with($ref[0], '/')) {
+                $path = $ref[0];
+            } else {
+                $k = strrpos($from[0], '/');
+                $path = ($k === false ? '' : substr($from[0], 0, $k + 1)) . $ref[0];
+            }
+            $path = self::_remove_dots($path);
+        }
+        if (!str_starts_with($path, '/')) {
+            $path = '/' . $path;
+        }
+        return $path . ($query === null ? '' : '?' . $query);
+    }
+
+    // RFC 3986 section 5.2.4.
+    private static function _remove_dots(string $path): string
+    {
+        $abs = str_starts_with($path, '/');
+        $segs = explode('/', $path);
+        $out = [];
+        for ($i = $abs ? 1 : 0, $n = count($segs); $i < $n; $i++) {
+            $seg = $segs[$i];
+            if ($seg === '.' || $seg === '..') {
+                if ($seg === '..') {
+                    array_pop($out);
+                }
+                if ($i === $n - 1) {
+                    $out[] = '';
+                }
+            } else {
+                $out[] = $seg;
+            }
+        }
+        return ($abs ? '/' : '') . implode('/', $out);
+    }
+
+    // The request goes to the link's path and query, on the SDK's own origin.
+    private static function _follow(NotionSpec $spec, string $next): void
+    {
+        $rest = explode('#', (string)preg_replace(self::ORIGIN, '', $next), 2)[0];
+        $parts = explode('?', $rest, 2);
+
+        $query = [];
+        foreach (explode('&', $parts[1] ?? '') as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            $kv = explode('=', $pair, 2);
+            $query[urldecode($kv[0])] = urldecode($kv[1] ?? '');
+        }
+        foreach ($spec->authquery as $key) {
+            $query[$key] = $spec->query[$key] ?? null;
+        }
+
+        $spec->base = preg_match(self::ORIGIN, $spec->base, $m) === 1 ? $m[0] : '';
+        $spec->prefix = '';
+        $spec->path = $parts[0];
+        $spec->suffix = '';
+        $spec->query = $query;
     }
 
     private function _is_list(NotionContext $ctx): bool

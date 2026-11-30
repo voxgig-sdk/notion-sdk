@@ -12,6 +12,10 @@ import {
   cmp,
   snakify,
   pointParts,
+  pointSlash,
+  pointPlaceholders,
+  pointIsGraphql,
+  graphqlDirectSkip,
 } from '@voxgig/sdkgen'
 
 
@@ -30,10 +34,10 @@ function normalizePathParams(
       const snaked = snakify(rawName)
       const depluralized = depluralize(snaked)
       const param = params.find((p: any) =>
-          p.name === snaked || p.name === depluralized) ||
+          p.n === snaked || p.n === depluralized) ||
         params.find((p: any) =>
-          p.orig === snaked || p.orig === depluralized)
-      if (param) return '{' + param.name + '}'
+          p.or === snaked || p.or === depluralized)
+      if (param) return '{' + param.n + '}'
 
       if (rename) {
         for (const [origCamel, renamedTo] of Object.entries(rename)) {
@@ -41,10 +45,10 @@ function normalizePathParams(
             const origSnaked = snakify(origCamel)
             const origDepluralized = depluralize(origSnaked)
             const renamedParam = params.find(
-              (p: any) => p.orig === origSnaked || p.name === origSnaked ||
-                p.orig === origDepluralized || p.name === origDepluralized
+              (p: any) => p.or === origSnaked || p.n === origSnaked ||
+                p.or === origDepluralized || p.n === origDepluralized
             )
-            if (renamedParam) return '{' + renamedParam.name + '}'
+            if (renamedParam) return '{' + renamedParam.n + '}'
           }
         }
       }
@@ -76,15 +80,10 @@ const TestDirect = cmp(function TestDirect(props: any) {
   const listOp = (entity.op as any)?.list
 
   const loadPoint = loadOp?.points?.[0]
-  const loadPath = loadPoint ? normalizePathParams(pointParts(loadPoint), loadPoint?.args?.params || [], loadPoint?.rename?.param) : ''
-  const allLoadParams = loadPoint?.args?.params || []
-  const _pathPlaceholders = new Set<string>()
-  for (const part of pointParts(loadPoint)) {
-    if (typeof part === 'string' && part.startsWith('{') && part.endsWith('}')) {
-      _pathPlaceholders.add(part.slice(1, -1))
-    }
-  }
-  const _renameMap = (loadPoint?.rename?.param || {}) as Record<string, string>
+  const loadPath = loadPoint ? normalizePathParams(pointParts(loadPoint), loadPoint?.g?.params || [], loadPoint?.r?.param) + pointSlash(loadPoint) : ''
+  const allLoadParams = loadPoint?.g?.params || []
+  const _pathPlaceholders = new Set<string>(pointPlaceholders(loadPoint))
+  const _renameMap = (loadPoint?.r?.param || {}) as Record<string, string>
   const _renamedPlaceholders = new Set<string>()
   for (const ph of _pathPlaceholders) {
     _renamedPlaceholders.add(ph)
@@ -93,11 +92,14 @@ const TestDirect = cmp(function TestDirect(props: any) {
     }
   }
   const loadParams = allLoadParams.filter((p: any) =>
-    _renamedPlaceholders.has(p.name) || _renamedPlaceholders.has(p.orig))
+    _renamedPlaceholders.has(p.n) || _renamedPlaceholders.has(p.or))
 
   const listPoint = listOp?.points?.[0]
-  const listPath = listPoint ? normalizePathParams(pointParts(listPoint), listPoint?.args?.params || [], listPoint?.rename?.param) : ''
-  const listParams = listPoint?.args?.params || []
+  const listPath = listPoint ? normalizePathParams(pointParts(listPoint), listPoint?.g?.params || [], listPoint?.r?.param) + pointSlash(listPoint) : ''
+  const listParams = listPoint?.g?.params || []
+
+  const listRest = hasList && null != listPoint && !pointIsGraphql(listPoint)
+  const loadRest = hasLoad && null != loadPoint && !pointIsGraphql(loadPoint)
 
   File({ name: entity.name + '_direct_test.c' }, () => {
 
@@ -108,7 +110,10 @@ const TestDirect = cmp(function TestDirect(props: any) {
 
 #include <stdlib.h>
 #include <string.h>
+`)
 
+    if (listRest || loadRest) {
+      Content(`
 static int CALLS = 0;
 static char LAST_URL[1024];
 
@@ -131,14 +136,22 @@ static ${Name}SDK* ${evar}_direct_setup(voxgig_value* mockres) {
   voxgig_value* opts = cmap(2,
     "base", v_str("http://localhost:8080"),
     "system", cmap(1, "fetch", vfn(${evar}_mock, mockres)));
-  return ${ident}_sdk_new(opts);
+  return ${ident}_sdk_new(opts, NULL);
 }
+`)
+    }
 
+    Content(`
 int main(void) {
 `)
 
     // ---- list test ----
-    if (hasList && listPoint) {
+    if (hasList && pointIsGraphql(listPoint)) {
+      Content(`
+  printf("skip: %s\\n", "${graphqlDirectSkip('list', entity.name)}");
+`)
+    }
+    else if (listRest) {
       Content(`
   // LIST
   {
@@ -151,7 +164,7 @@ int main(void) {
 `)
       for (let i = 0; i < listParams.length; i++) {
         const placeholder = 'direct0' + (i + 1)
-        Content(`    setp(params, "${listParams[i].name}", v_str("${placeholder}"));
+        Content(`    setp(params, "${listParams[i].n}", v_str("${placeholder}"));
 `)
       }
       Content(`    PNError* err = NULL;
@@ -177,7 +190,12 @@ int main(void) {
     }
 
     // ---- load test ----
-    if (hasLoad && loadPoint) {
+    if (hasLoad && pointIsGraphql(loadPoint)) {
+      Content(`
+  printf("skip: %s\\n", "${graphqlDirectSkip('load', entity.name)}");
+`)
+    }
+    else if (loadRest) {
       Content(`
   // LOAD
   {
@@ -188,7 +206,7 @@ int main(void) {
 `)
       for (let i = 0; i < loadParams.length; i++) {
         const placeholder = 'direct0' + (i + 1)
-        Content(`    setp(params, "${loadParams[i].name}", v_str("${placeholder}"));
+        Content(`    setp(params, "${loadParams[i].n}", v_str("${placeholder}"));
 `)
       }
       Content(`    PNError* err = NULL;

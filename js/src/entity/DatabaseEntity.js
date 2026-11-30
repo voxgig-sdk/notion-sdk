@@ -24,7 +24,7 @@ class DatabaseEntity extends NotionEntityBase {
   /**
    * @param {DatabaseLoadMatch} [reqmatch]
    * @param {Object} [ctrl]
-   * @returns {Promise<Database>}
+   * @returns {Promise<DatabaseEntity>}
    */
   async load(reqmatch, ctrl) {
 
@@ -44,6 +44,7 @@ class DatabaseEntity extends NotionEntityBase {
     } = utility
 
     let fres = undefined
+    let predone = false
 
     let ctx = makeContext({
       opname: 'load',
@@ -104,6 +105,7 @@ class DatabaseEntity extends NotionEntityBase {
       }
 
 
+      predone = true
 
       fres = featureHook(ctx, 'PreDone')
       if (fres instanceof Promise) { await fres }
@@ -124,14 +126,22 @@ class DatabaseEntity extends NotionEntityBase {
       // has just been absorbed into this instance and is reached through
       // data(). `done` still runs: it completes the pipeline and raises on
       // failure, and when throwing is disabled it hands back the error
-      // payload, which passes through unchanged. See AGENTS.md "Entity
-      // operations return ENTITIES".
+      // payload, which passes through unchanged.
       return (ctx.result && ctx.result.ok) ? this : out
     }
     catch (err) {
+      // What a hook throws here must not escape the cleaning below.
+      try {
+        // Once per operation: makeError fires it for its own error.
+        if (!ctx.unexpectedFired) {
 
-      fres = featureHook(ctx, 'PreUnexpected')
-      if (fres instanceof Promise) { await fres }
+          fres = featureHook(ctx, 'PreUnexpected')
+          if (fres instanceof Promise) { await fres }
+        }
+      }
+      catch (hookerr) {
+        err = hookerr
+      }
 
       err = this._unexpected(ctx, err)
 
@@ -142,6 +152,12 @@ class DatabaseEntity extends NotionEntityBase {
         return undefined
       }
     }
+    finally {
+      // A refusal, a failed step or a throw left before PreDone.
+      if (!predone) {
+        await this._lateDone(ctx)
+      }
+    }
   }
 
 
@@ -150,7 +166,7 @@ class DatabaseEntity extends NotionEntityBase {
   /**
    * @param {DatabaseCreateData} [reqdata]
    * @param {Object} [ctrl]
-   * @returns {Promise<Database>}
+   * @returns {Promise<DatabaseEntity>}
    */
   async create(reqdata, ctrl) {
 
@@ -169,6 +185,7 @@ class DatabaseEntity extends NotionEntityBase {
     } = utility
 
     let fres = undefined
+    let predone = false
 
     let ctx = makeContext({
       opname: 'create',
@@ -229,6 +246,7 @@ class DatabaseEntity extends NotionEntityBase {
       }
 
 
+      predone = true
 
       fres = featureHook(ctx, 'PreDone')
       if (fres instanceof Promise) { await fres }
@@ -245,14 +263,22 @@ class DatabaseEntity extends NotionEntityBase {
       // has just been absorbed into this instance and is reached through
       // data(). `done` still runs: it completes the pipeline and raises on
       // failure, and when throwing is disabled it hands back the error
-      // payload, which passes through unchanged. See AGENTS.md "Entity
-      // operations return ENTITIES".
+      // payload, which passes through unchanged.
       return (ctx.result && ctx.result.ok) ? this : out
     }
     catch (err) {
+      // What a hook throws here must not escape the cleaning below.
+      try {
+        // Once per operation: makeError fires it for its own error.
+        if (!ctx.unexpectedFired) {
 
-      fres = featureHook(ctx, 'PreUnexpected')
-      if (fres instanceof Promise) { await fres }
+          fres = featureHook(ctx, 'PreUnexpected')
+          if (fres instanceof Promise) { await fres }
+        }
+      }
+      catch (hookerr) {
+        err = hookerr
+      }
 
       err = this._unexpected(ctx, err)
 
@@ -263,6 +289,12 @@ class DatabaseEntity extends NotionEntityBase {
         return undefined
       }
     }
+    finally {
+      // A refusal, a failed step or a throw left before PreDone.
+      if (!predone) {
+        await this._lateDone(ctx)
+      }
+    }
   }
 
 
@@ -270,7 +302,7 @@ class DatabaseEntity extends NotionEntityBase {
   /**
    * @param {DatabaseUpdateData} [reqdata]
    * @param {Object} [ctrl]
-   * @returns {Promise<Database>}
+   * @returns {Promise<DatabaseEntity>}
    */
   async update(reqdata, ctrl) {
 
@@ -290,6 +322,7 @@ class DatabaseEntity extends NotionEntityBase {
     } = utility
 
     let fres = undefined
+    let predone = false
 
     let ctx = makeContext({
       opname: 'update',
@@ -351,6 +384,7 @@ class DatabaseEntity extends NotionEntityBase {
       }
 
 
+      predone = true
 
       fres = featureHook(ctx, 'PreDone')
       if (fres instanceof Promise) { await fres }
@@ -371,14 +405,22 @@ class DatabaseEntity extends NotionEntityBase {
       // has just been absorbed into this instance and is reached through
       // data(). `done` still runs: it completes the pipeline and raises on
       // failure, and when throwing is disabled it hands back the error
-      // payload, which passes through unchanged. See AGENTS.md "Entity
-      // operations return ENTITIES".
+      // payload, which passes through unchanged.
       return (ctx.result && ctx.result.ok) ? this : out
     }
     catch (err) {
+      // What a hook throws here must not escape the cleaning below.
+      try {
+        // Once per operation: makeError fires it for its own error.
+        if (!ctx.unexpectedFired) {
 
-      fres = featureHook(ctx, 'PreUnexpected')
-      if (fres instanceof Promise) { await fres }
+          fres = featureHook(ctx, 'PreUnexpected')
+          if (fres instanceof Promise) { await fres }
+        }
+      }
+      catch (hookerr) {
+        err = hookerr
+      }
 
       err = this._unexpected(ctx, err)
 
@@ -389,7 +431,14 @@ class DatabaseEntity extends NotionEntityBase {
         return undefined
       }
     }
+    finally {
+      // A refusal, a failed step or a throw left before PreDone.
+      if (!predone) {
+        await this._lateDone(ctx)
+      }
+    }
   }
+
 
 
 

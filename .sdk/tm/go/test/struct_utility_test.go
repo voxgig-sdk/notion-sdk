@@ -1,6 +1,3 @@
-// Vendored from github.com/voxgig/struct/go/voxgigstruct_test.go
-// RUN: go test
-// RUN-SOME: go test -v -run=TestStructUtility/getpath
 
 package sdktest
 
@@ -9,13 +6,14 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
 	voxgigstruct "github.com/voxgig/struct"
 )
 
-const STRUCT_TEST_JSON = "../../.sdk/test/test.json"
+const STRUCT_TEST_JSON = "../SDKREL/.sdk/test/test.json"
 
 // NOTE: tests are in order of increasing dependence.
 func TestStructUtility(t *testing.T) {
@@ -160,13 +158,6 @@ func TestStructUtility(t *testing.T) {
 	})
 
 	t.Run("minor-escurl", func(t *testing.T) {
-		// Passed BARE, like every other minor subject. This used to wrap
-		// EscUrl in ReplaceAll(..., "+", "%20") because the vendored copy
-		// implemented it with net/url.QueryEscape, which form-encodes: a
-		// space became '+' rather than '%20'. The workaround made the
-		// shared corpus pass while make_url.go still emitted '+' into real
-		// paths and query strings. Upstream's EscUrl matches the reference
-		// encodeURIComponent exactly, so there is nothing left to paper over.
 		structRunSet(t, minorSpec["escurl"], voxgigstruct.EscUrl)
 	})
 
@@ -179,21 +170,6 @@ func TestStructUtility(t *testing.T) {
 				val = "null"
 			}
 
-			// Go has no `undefined`. Upstream Stringify renders nil as
-			// "null" ON PURPOSE - in Go nil IS JSON null, and
-			// JSON.stringify(null) is "null" - so the corpus's two
-			// separate cases,
-			//
-			//   {"val": null} -> "null"      and      {} -> ""
-			//
-			// both arrive here as a nil val and cannot be told apart by
-			// VALUE. They can be told apart by PRESENCE: the second case
-			// is the JavaScript stringify(undefined), and an absent key
-			// is the only thing Go has that means undefined.
-			//
-			// The runner is the right place for this: it is the seam
-			// between a language-neutral corpus and one language's type
-			// system, and it already bridges the same gap for pathify.
 			if !hasVal {
 				return ""
 			}
@@ -658,12 +634,6 @@ func TestStructUtility(t *testing.T) {
 				ks = *k
 			}
 
-			// The ROOT node has no parent. The reference passes
-			// `undefined` there and logs `p=`; Go has only nil, which
-			// Stringify renders as "null" (its documented choice - see
-			// minor-stringify above). Rendering the absent parent as ""
-			// keeps the log identical to the reference's, which is what
-			// the corpus records.
 			ps := ""
 			if nil != p {
 				ps = voxgigstruct.Stringify(p)
@@ -1224,69 +1194,71 @@ func TestStructUtility(t *testing.T) {
 		}
 	})
 
-	t.Run("validate-basic", func(t *testing.T) {
-		structRunSetFlags(t, validateSpec["basic"], map[string]bool{"null": false}, func(v any) (any, error) {
-			m := v.(map[string]any)
-			data := m["data"]
-			spec := m["spec"]
-			return voxgigstruct.Validate(data, spec)
-		})
-	})
+	// Each validate group, and its null flag. validate-every-group fails on
+	// a group the corpus holds and this table leaves out.
+	validateGroups := []struct {
+		name string
+		null bool
+	}{
+		{"basic", false},
+		{"child", true},
+		{"nof", false},
+		{"exact", true},
+		{"invalid", false},
+		{"special", true},
+		{"directive", false},
+		{"all", false},
+		{"len", false},
+		{"range", false},
+		{"rest", false},
+		{"like", false},
+		{"unknown", false},
+	}
 
-	t.Run("validate-child", func(t *testing.T) {
-		structRunSet(t, validateSpec["child"], func(v any) (any, error) {
-			m := v.(map[string]any)
-			data := m["data"]
-			spec := m["spec"]
-			out, err := voxgigstruct.Validate(data, spec)
-			return out, err
-		})
-	})
+	for _, group := range validateGroups {
+		t.Run("validate-"+group.name, func(t *testing.T) {
+			structRunSetFlags(t, validateSpec[group.name], map[string]bool{"null": group.null}, func(v any) (any, error) {
+				m := v.(map[string]any)
+				data := m["data"]
+				spec := m["spec"]
 
-	t.Run("validate-one", func(t *testing.T) {
-		structRunSet(t, validateSpec["one"], func(v any) (any, error) {
-			m := v.(map[string]any)
-			data := m["data"]
-			spec := m["spec"]
-			return voxgigstruct.Validate(data, spec)
-		})
-	})
+				if inj, ok := m["inj"]; ok && inj != nil {
+					injMap := inj.(map[string]any)
+					extra := make(map[string]any)
 
-	t.Run("validate-exact", func(t *testing.T) {
-		structRunSet(t, validateSpec["exact"], func(v any) (any, error) {
-			m := v.(map[string]any)
-			data := m["data"]
-			spec := m["spec"]
-			return voxgigstruct.Validate(data, spec)
-		})
-	})
+					if meta, ok := injMap["meta"]; ok {
+						extra["meta"] = meta
+					}
 
-	t.Run("validate-invalid", func(t *testing.T) {
-		structRunSetFlags(t, validateSpec["invalid"], map[string]bool{"null": false}, func(v any) (any, error) {
-			m := v.(map[string]any)
-			return voxgigstruct.Validate(m["data"], m["spec"])
-		})
-	})
-
-	t.Run("validate-special", func(t *testing.T) {
-		structRunSet(t, validateSpec["special"], func(v any) (any, error) {
-			m := v.(map[string]any)
-			data := m["data"]
-			spec := m["spec"]
-
-			if inj, ok := m["inj"]; ok && inj != nil {
-				injMap := inj.(map[string]any)
-				extra := make(map[string]any)
-
-				if meta, ok := injMap["meta"]; ok {
-					extra["meta"] = meta
+					return voxgigstruct.Validate(data, spec, &voxgigstruct.Injection{Extra: extra})
 				}
 
-				return voxgigstruct.Validate(data, spec, &voxgigstruct.Injection{Extra: extra})
-			}
-
-			return voxgigstruct.Validate(data, spec)
+				return voxgigstruct.Validate(data, spec)
+			})
 		})
+	}
+
+	t.Run("validate-every-group", func(t *testing.T) {
+		run := make(map[string]bool)
+		for _, group := range validateGroups {
+			run[group.name] = true
+		}
+		var groups, unrun []string
+		for name, group := range validateSpec {
+			if _, ismap := group.(map[string]any); ismap {
+				groups = append(groups, name)
+				if !run[name] {
+					unrun = append(unrun, name)
+				}
+			}
+		}
+		if 0 == len(groups) {
+			t.Fatal("the corpus holds no validate group")
+		}
+		if 0 < len(unrun) {
+			sort.Strings(unrun)
+			t.Errorf("the corpus holds validate groups this runner does not run: %v", unrun)
+		}
 	})
 
 	t.Run("validate-custom", func(t *testing.T) {
@@ -1506,13 +1478,6 @@ func IsSameFunc(target any, candidate any) bool {
 	return reflect.ValueOf(target).Pointer() == reflect.ValueOf(candidate).Pointer()
 }
 
-// ---------------------------------------------------------------------
-// Struct-corpus SUPPORT, retained from the retired struct_runner_test.go
-// (its engine half is superseded by the vendored omni runner driven
-// through omniresolver_test.go). The StructSDK below is the client the
-// runner wraps for the struct sections; NullModifier names struct's own
-// *voxgigstruct.Injection and so cannot live in the language-neutral
-// resolver; Fdt/ToJSONString are debug helpers, not runner API.
 
 type StructUtility struct {
 	IsNode     func(val any) bool

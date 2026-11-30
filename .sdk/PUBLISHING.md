@@ -8,8 +8,8 @@ it, and how this repo releases is none of their business.
 
 | target | package | workflow |
 |---|---|---|
-| `js/` | @voxgig-sdk/notion-js | `.github/workflows/publish-js.yml` |
-| `ts/` | @voxgig-sdk/notion | `.github/workflows/publish-ts.yml` |
+| `js/` | @voxgig-sdk/notion-sdk-js | `.github/workflows/publish-js.yml` |
+| `ts/` | @voxgig-sdk/notion-sdk | `.github/workflows/publish-ts.yml` |
 
 ## How a release happens
 
@@ -32,9 +32,9 @@ publish credential, and attaches SLSA provenance as it goes.
 `expect_sha` is optional and worth using: it refuses if `main` moved between
 the commit you checked and the run resolving.
 
-It is a DISPATCH rather than a tag push because the root `Makefile` also
-publishes, with a vault-injected token. A tag-triggered workflow racing it
-would publish one version by two mechanisms.
+It is a DISPATCH rather than a tag push. While the registry is pending, the
+root `Makefile` only cuts the git tag, and a tag-triggered workflow would
+turn every tag it cuts into a publish.
 
 ## The release is tagged for you
 
@@ -61,27 +61,36 @@ its token into the git config for the whole job.
 
 ## One-time set-up
 
-npm has to be told which repository and which workflow file may publish this
+npm has to be told which repository and which workflow file may publish each
 package. From a machine logged in to npm with publish rights (2FA is
-required):
+required), run
+`.sdk/admin/setup-npm-trust.sh`. It registers every workflow in the table
+above and leaves a package that is already set up alone; for the
+`js` target it runs:
 
-    npm trust github @voxgig-sdk/notion-js \
+    npm trust github @voxgig-sdk/notion-sdk-js \
       --repository voxgig-sdk/notion-sdk \
       --file publish-js.yml \
       --allow-publish
 
-Then `npm trust list @voxgig-sdk/notion-js` shows it, and
-`npm trust revoke @voxgig-sdk/notion-js --id=<id>` removes it.
+Run the script again with `--check` at any time. It compares what npm holds
+with what these workflows need, changes nothing, and exits non-zero on any
+difference, including a trusted publisher this repository did not ask for.
+`--replace` revokes those, `--dry-run` prints the commands without contacting
+npm, and `--otp <code>` hands npm a one-time password when it asks for one.
+An npm with no `npm trust` command is bypassed for `npx npm@latest`.
+
+`npm trust list @voxgig-sdk/notion-sdk-js` shows the configuration, and
+`npm trust revoke @voxgig-sdk/notion-sdk-js --id=<id>` removes one.
 
 **The workflow filename is part of the configuration.** Renaming
-`publish-js.yml` breaks publishing until the npm side is
-updated to match.
+`publish-js.yml` breaks publishing until the npm side is updated to match.
 
 **A brand-new package cannot be set up this way.** npm only offers the
 trusted-publisher settings once a version exists, so the FIRST release of a
 package goes out by hand from an authenticated machine:
 
-    cd ts && npm publish --access public
+    cd js && npm publish --access public
 
 After that, register the publisher and every later release is a dispatch.
 

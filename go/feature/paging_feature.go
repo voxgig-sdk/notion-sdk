@@ -1,22 +1,15 @@
 package feature
 
 import (
+	"net/url"
 	"regexp"
+	"strings"
 
 	vs "github.com/voxgig-sdk/notion-sdk/go/utility/struct"
 
 	"github.com/voxgig-sdk/notion-sdk/go/core"
 )
 
-// Pagination support for list operations. On the way out (PreRequest) it
-// stamps page/limit (or a cursor) into the request query; on the way back
-// (PreResult) it reads the server's pagination signals — a `Link:
-// rel="next"` header, `X-Page`/`X-Next-Page`/`X-Total-Count` headers, or
-// `next`/`cursor`/`nextCursor`/`hasMore` fields in the body — and records
-// them on `ctx.Result.Paging`. A per-call cursor/page from ctrl takes
-// priority (used by auto-iteration). Parameter names (`pageParam`,
-// `limitParam`, `cursorParam`), the page size (`limit`) and the start page
-// (`startPage`, default 1) are configurable.
 type PagingFeature struct {
 	BaseFeature
 	client  *core.NotionSDK
@@ -27,6 +20,85 @@ type PagingFeature struct {
 }
 
 var pagingLinkNextRe = regexp.MustCompile(`(?i)<([^>]+)>\s*;\s*rel="?next"?`)
+
+var pagingOriginRe = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://[^/?#]*`)
+
+// Under the `next` option's default, a URL or an absolute path is a link and
+// anything else a cursor; `cursor` and `url` pin the reading.
+func pagingIsLink(next any, mode string) bool {
+	s, ok := next.(string)
+	if !ok {
+		return false
+	}
+	return mode == "url" ||
+		(mode != "cursor" && (pagingOriginRe.MatchString(s) || strings.HasPrefix(s, "/")))
+}
+
+func pagingOrigin(text string) string {
+	return strings.ToLower(pagingOriginRe.FindString(text))
+}
+
+func pagingForeign(link string, base string) bool {
+	origin := pagingOrigin(link)
+	return origin != "" && origin != pagingOrigin(base)
+}
+
+var pagingSchemeRe = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
+
+// RFC 3986 reference resolution against the URL of the request that
+// returned the link. A link on that URL's origin comes back as its path and
+// query; an absolute link is left as the server wrote it.
+func pagingResolve(link string, requrl string) string {
+	if requrl == "" || pagingSchemeRe.MatchString(link) {
+		return link
+	}
+	from, err := url.Parse(requrl)
+	if err != nil {
+		return link
+	}
+	ref, err := url.Parse(link)
+	if err != nil {
+		return link
+	}
+	out := from.ResolveReference(ref)
+	if out.Scheme == from.Scheme && out.Host == from.Host {
+		out.Scheme, out.Host, out.User = "", "", nil
+	}
+	out.Fragment = ""
+	return out.String()
+}
+
+// The request goes to the link's path and query, on the SDK's own origin.
+func pagingFollow(spec *core.Spec, next string) {
+	rest := strings.TrimPrefix(next, pagingOriginRe.FindString(next))
+	rest, _, _ = strings.Cut(rest, "#")
+	path, rawquery, _ := strings.Cut(rest, "?")
+
+	query := map[string]any{}
+	for _, pair := range strings.Split(rawquery, "&") {
+		if pair == "" {
+			continue
+		}
+		key, val, _ := strings.Cut(pair, "=")
+		query[pagingUnescape(key)] = pagingUnescape(val)
+	}
+	for _, key := range spec.AuthQuery {
+		query[key] = spec.Query[key]
+	}
+
+	spec.Base = pagingOriginRe.FindString(spec.Base)
+	spec.Prefix = ""
+	spec.Path = path
+	spec.Suffix = ""
+	spec.Query = query
+}
+
+func pagingUnescape(text string) string {
+	if out, err := url.QueryUnescape(text); err == nil {
+		return out
+	}
+	return text
+}
 
 func NewPagingFeature() *PagingFeature {
 	return &PagingFeature{
@@ -76,8 +148,14 @@ func (f *PagingFeature) PreRequest(ctx *core.Context) {
 
 	if cursor, has := paging["cursor"]; has && cursor != nil {
 		spec.Query[cursorParam] = cursor
+	} else if next, ok := paging["next"].(string); ok && !pagingForeign(next, spec.Base) {
+		pagingFollow(spec, next)
 	} else if spec.Query[pageParam] == nil {
-		if page, has := paging["page"]; has && page != nil {
+		// A record written back by PreResult holds the page just fetched as
+		// "page" and the one to fetch as "nextPage", so nextPage wins.
+		if next, has := paging["nextPage"]; has && next != nil {
+			spec.Query[pageParam] = next
+		} else if page, has := paging["page"]; has && page != nil {
 			spec.Query[pageParam] = page
 		} else {
 			spec.Query[pageParam] = foptInt(f.options, "startPage", 1)
@@ -187,10 +265,17 @@ func (f *PagingFeature) PreResult(ctx *core.Context) {
 		}
 	}
 
-	// Body-level cursors.
+	// Body-level signals; snake_case forms are read first so camelCase wins.
 	if bm, ok := body.(map[string]any); ok {
-		if bm["next"] != nil && paging["next"] == nil {
-			paging["next"] = bm["next"]
+		if bm["next"] != nil {
+			if !pagingIsLink(bm["next"], foptStr(f.options, "next", "auto")) {
+				paging["cursor"] = bm["next"]
+			} else if paging["next"] == nil {
+				paging["next"] = bm["next"]
+			}
+		}
+		if bm["next_cursor"] != nil {
+			paging["cursor"] = bm["next_cursor"]
 		}
 		if bm["cursor"] != nil {
 			paging["cursor"] = bm["cursor"]
@@ -198,10 +283,41 @@ func (f *PagingFeature) PreResult(ctx *core.Context) {
 		if bm["nextCursor"] != nil {
 			paging["cursor"] = bm["nextCursor"]
 		}
+		if paging["nextPage"] == nil {
+			np := bm["nextPage"]
+			if np == nil {
+				np = bm["next_page"]
+			}
+			switch n := np.(type) {
+			case float64:
+				paging["nextPage"] = int(n)
+			case int, string:
+				paging["nextPage"] = n
+			}
+		}
+		if hasMore, ok := bm["has_more"].(bool); ok {
+			paging["hasMore"] = hasMore
+			explicitMore = true
+		}
 		if hasMore, ok := bm["hasMore"].(bool); ok {
 			paging["hasMore"] = hasMore
 			explicitMore = true
 		}
+	}
+
+	// A link to another origin is recorded, never followed, and ends the walk.
+	base := ""
+	if ctx.Spec != nil {
+		base = ctx.Spec.Base
+	} else if b, ok := ctx.Options["base"].(string); ok {
+		base = b
+	}
+	if link, ok := paging["next"].(string); ok && ctx.Spec != nil {
+		paging["next"] = pagingResolve(link, ctx.Spec.Url)
+	}
+	if link, ok := paging["next"].(string); ok && pagingForeign(link, base) {
+		paging["foreign"] = link
+		delete(paging, "next")
 	}
 
 	// Cursor presence only INFERS another page. When the server stated the
@@ -214,8 +330,27 @@ func (f *PagingFeature) PreResult(ctx *core.Context) {
 		paging["hasMore"] = true
 	}
 
+	if paging["foreign"] != nil && paging["cursor"] == nil && paging["nextPage"] == nil {
+		paging["hasMore"] = false
+	}
+
 	result.Paging = paging
 	f.Last = paging
+
+	if ctx.Ctrl != nil {
+		// The Context shares the caller's paging map by reference, so refill
+		// it in place; a fresh map on Ctrl would never reach the caller.
+		if ctx.Ctrl.Paging != nil {
+			for k := range ctx.Ctrl.Paging {
+				delete(ctx.Ctrl.Paging, k)
+			}
+			for k, v := range paging {
+				ctx.Ctrl.Paging[k] = v
+			}
+		} else {
+			ctx.Ctrl.Paging = paging
+		}
+	}
 }
 
 func (f *PagingFeature) isList(ctx *core.Context) bool {

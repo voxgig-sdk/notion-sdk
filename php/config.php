@@ -56,7 +56,7 @@ class NotionConfig
             'now' => '`$FUNCTION`',
             'onEntry' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "idempotency" => [
@@ -78,7 +78,7 @@ class NotionConfig
           'optspec' => [
             'keygen' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "metrics" => [
@@ -87,8 +87,9 @@ class NotionConfig
           ],
           'optspec' => [
             'now' => '`$FUNCTION`',
+            'sink' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "paging" => [
@@ -98,6 +99,7 @@ class NotionConfig
             'cursorParam' => 'cursor',
             'firstVar' => 'first',
             'limitParam' => 'limit',
+            'next' => 'auto',
             'pageParam' => 'page',
             'startPage' => 1,
           ],
@@ -105,20 +107,20 @@ class NotionConfig
             'limit' => '`$NUMBER`',
             'ops' => '`$LIST`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'none',
         ],
                 "ratelimit" => [
           'options' => [
             'active' => false,
-            'burst' => 5,
             'rate' => 5,
           ],
           'optspec' => [
+            'burst' => '`$NUMBER`',
             'now' => '`$FUNCTION`',
             'sleep' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'wrap',
         ],
                 "retry" => [
@@ -142,7 +144,26 @@ class NotionConfig
             'jitter' => '`$BOOLEAN`',
             'sleep' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
+          'transport' => 'wrap',
+        ],
+                "station" => [
+          'options' => [
+            'active' => false,
+            'capture' => 'meta',
+            'fromEnv' => true,
+            'instance' => '',
+            'profile' => '',
+            'register' => true,
+            'secret' => '',
+            'url' => '',
+          ],
+          'optspec' => [
+            'as' => '`$STRING`',
+            'calleropts' => '`$MAP`',
+            'station' => '`$ANY`',
+          ],
+          'strict' => true,
           'transport' => 'wrap',
         ],
                 "test" => [
@@ -153,7 +174,7 @@ class NotionConfig
             'entity' => '`$MAP`',
             'net' => '`$MAP`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'base',
         ],
                 "timeout" => [
@@ -163,9 +184,10 @@ class NotionConfig
           ],
           'optspec' => [
             'clearTimer' => '`$FUNCTION`',
+            'now' => '`$FUNCTION`',
             'setTimer' => '`$FUNCTION`',
           ],
-          'strict' => false,
+          'strict' => true,
           'transport' => 'wrap',
         ],
             ],
@@ -178,8 +200,8 @@ class NotionConfig
           'content-type' => 'application/json',
         ],
                 "entity" => [
-                    "database" => [],
-                    "page" => [],
+                    "database" => (object)[],
+                    "page" => (object)[],
                 ],
             ],
             "entity" => [
@@ -187,49 +209,56 @@ class NotionConfig
           'fields' => [
             [
               'name' => 'created_time',
+              'title' => 'Created Time',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'id',
+              'title' => 'Id',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'last_edited_time',
+              'title' => 'Last Edited Time',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'object',
+              'title' => 'Object',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'parent',
+              'title' => 'Parent',
+              'type' => '`$OBJECT`',
               'op' => [
                 'create' => [
                   'req' => true,
                   'type' => '`$OBJECT`',
                 ],
               ],
-              'type' => '`$OBJECT`',
             ],
             [
               'name' => 'properties',
+              'title' => 'Properties',
+              'type' => '`$OBJECT`',
               'op' => [
                 'create' => [
                   'req' => true,
                   'type' => '`$OBJECT`',
                 ],
               ],
-              'type' => '`$OBJECT`',
             ],
             [
               'name' => 'title',
+              'title' => 'Title',
+              'type' => '`$ARRAY`',
               'op' => [
                 'create' => [
                   'req' => true,
                   'type' => '`$ARRAY`',
                 ],
               ],
-              'type' => '`$ARRAY`',
             ],
           ],
           'id' => [
@@ -243,7 +272,6 @@ class NotionConfig
               'name' => 'create',
               'points' => [
                 [
-                  'args' => [],
                   'kind' => 'http',
                   'method' => 'POST',
                   'orig' => '/databases',
@@ -252,13 +280,19 @@ class NotionConfig
                       'lit' => 'databases',
                     ],
                   ],
-                  'select' => [],
+                  'parts' => [
+                    'databases',
+                  ],
+                  'rename' => [],
                   'transform' => [
                     'req' => '`reqdata`',
                     'res' => '`body`',
                   ],
-                  'parts' => [
-                    'databases',
+                  'args' => [],
+                  'select' => [],
+                  'response' => [
+                    'kind' => 'json',
+                    'media' => 'application/json',
                   ],
                 ],
               ],
@@ -268,17 +302,6 @@ class NotionConfig
               'name' => 'load',
               'points' => [
                 [
-                  'args' => [
-                    'params' => [
-                      [
-                        'kind' => 'param',
-                        'name' => 'id',
-                        'orig' => 'id',
-                        'reqd' => true,
-                        'type' => '`$STRING`',
-                      ],
-                    ],
-                  ],
                   'kind' => 'http',
                   'method' => 'GET',
                   'orig' => '/databases/{id}',
@@ -290,18 +313,34 @@ class NotionConfig
                       'var' => 'id',
                     ],
                   ],
+                  'parts' => [
+                    'databases',
+                    '{id}',
+                  ],
+                  'rename' => [],
+                  'transform' => [
+                    'req' => '`reqdata`',
+                    'res' => '`body`',
+                  ],
+                  'args' => [
+                    'params' => [
+                      [
+                        'name' => 'id',
+                        'orig' => 'id',
+                        'type' => '`$STRING`',
+                        'kind' => 'param',
+                        'reqd' => true,
+                      ],
+                    ],
+                  ],
                   'select' => [
                     'exist' => [
                       'id',
                     ],
                   ],
-                  'transform' => [
-                    'req' => '`reqdata`',
-                    'res' => '`body`',
-                  ],
-                  'parts' => [
-                    'databases',
-                    '{id}',
+                  'response' => [
+                    'kind' => 'json',
+                    'media' => 'application/json',
                   ],
                 ],
               ],
@@ -311,17 +350,6 @@ class NotionConfig
               'name' => 'update',
               'points' => [
                 [
-                  'args' => [
-                    'params' => [
-                      [
-                        'kind' => 'param',
-                        'name' => 'id',
-                        'orig' => 'id',
-                        'reqd' => true,
-                        'type' => '`$STRING`',
-                      ],
-                    ],
-                  ],
                   'kind' => 'http',
                   'method' => 'PATCH',
                   'orig' => '/databases/{id}',
@@ -333,18 +361,34 @@ class NotionConfig
                       'var' => 'id',
                     ],
                   ],
+                  'parts' => [
+                    'databases',
+                    '{id}',
+                  ],
+                  'rename' => [],
+                  'transform' => [
+                    'req' => '`reqdata`',
+                    'res' => '`body`',
+                  ],
+                  'args' => [
+                    'params' => [
+                      [
+                        'name' => 'id',
+                        'orig' => 'id',
+                        'type' => '`$STRING`',
+                        'kind' => 'param',
+                        'reqd' => true,
+                      ],
+                    ],
+                  ],
                   'select' => [
                     'exist' => [
                       'id',
                     ],
                   ],
-                  'transform' => [
-                    'req' => '`reqdata`',
-                    'res' => '`body`',
-                  ],
-                  'parts' => [
-                    'databases',
-                    '{id}',
+                  'response' => [
+                    'kind' => 'json',
+                    'media' => 'application/json',
                   ],
                 ],
               ],
@@ -358,43 +402,50 @@ class NotionConfig
           'fields' => [
             [
               'name' => 'archived',
+              'title' => 'Archived',
               'type' => '`$BOOLEAN`',
             ],
             [
               'name' => 'created_time',
+              'title' => 'Created Time',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'id',
+              'title' => 'Id',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'last_edited_time',
+              'title' => 'Last Edited Time',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'object',
+              'title' => 'Object',
               'type' => '`$STRING`',
             ],
             [
               'name' => 'parent',
+              'title' => 'Parent',
+              'type' => '`$OBJECT`',
               'op' => [
                 'create' => [
                   'req' => true,
                   'type' => '`$OBJECT`',
                 ],
               ],
-              'type' => '`$OBJECT`',
             ],
             [
               'name' => 'properties',
+              'title' => 'Properties',
+              'type' => '`$OBJECT`',
               'op' => [
                 'create' => [
                   'req' => true,
                   'type' => '`$OBJECT`',
                 ],
               ],
-              'type' => '`$OBJECT`',
             ],
           ],
           'id' => [
@@ -408,7 +459,6 @@ class NotionConfig
               'name' => 'create',
               'points' => [
                 [
-                  'args' => [],
                   'kind' => 'http',
                   'method' => 'POST',
                   'orig' => '/pages',
@@ -417,13 +467,19 @@ class NotionConfig
                       'lit' => 'pages',
                     ],
                   ],
-                  'select' => [],
+                  'parts' => [
+                    'pages',
+                  ],
+                  'rename' => [],
                   'transform' => [
                     'req' => '`reqdata`',
                     'res' => '`body`',
                   ],
-                  'parts' => [
-                    'pages',
+                  'args' => [],
+                  'select' => [],
+                  'response' => [
+                    'kind' => 'json',
+                    'media' => 'application/json',
                   ],
                 ],
               ],
@@ -433,17 +489,6 @@ class NotionConfig
               'name' => 'load',
               'points' => [
                 [
-                  'args' => [
-                    'params' => [
-                      [
-                        'kind' => 'param',
-                        'name' => 'id',
-                        'orig' => 'id',
-                        'reqd' => true,
-                        'type' => '`$STRING`',
-                      ],
-                    ],
-                  ],
                   'kind' => 'http',
                   'method' => 'GET',
                   'orig' => '/pages/{id}',
@@ -455,18 +500,34 @@ class NotionConfig
                       'var' => 'id',
                     ],
                   ],
+                  'parts' => [
+                    'pages',
+                    '{id}',
+                  ],
+                  'rename' => [],
+                  'transform' => [
+                    'req' => '`reqdata`',
+                    'res' => '`body`',
+                  ],
+                  'args' => [
+                    'params' => [
+                      [
+                        'name' => 'id',
+                        'orig' => 'id',
+                        'type' => '`$STRING`',
+                        'kind' => 'param',
+                        'reqd' => true,
+                      ],
+                    ],
+                  ],
                   'select' => [
                     'exist' => [
                       'id',
                     ],
                   ],
-                  'transform' => [
-                    'req' => '`reqdata`',
-                    'res' => '`body`',
-                  ],
-                  'parts' => [
-                    'pages',
-                    '{id}',
+                  'response' => [
+                    'kind' => 'json',
+                    'media' => 'application/json',
                   ],
                 ],
               ],
@@ -476,17 +537,6 @@ class NotionConfig
               'name' => 'update',
               'points' => [
                 [
-                  'args' => [
-                    'params' => [
-                      [
-                        'kind' => 'param',
-                        'name' => 'id',
-                        'orig' => 'id',
-                        'reqd' => true,
-                        'type' => '`$STRING`',
-                      ],
-                    ],
-                  ],
                   'kind' => 'http',
                   'method' => 'PATCH',
                   'orig' => '/pages/{id}',
@@ -498,18 +548,34 @@ class NotionConfig
                       'var' => 'id',
                     ],
                   ],
+                  'parts' => [
+                    'pages',
+                    '{id}',
+                  ],
+                  'rename' => [],
+                  'transform' => [
+                    'req' => '`reqdata`',
+                    'res' => '`body`',
+                  ],
+                  'args' => [
+                    'params' => [
+                      [
+                        'name' => 'id',
+                        'orig' => 'id',
+                        'type' => '`$STRING`',
+                        'kind' => 'param',
+                        'reqd' => true,
+                      ],
+                    ],
+                  ],
                   'select' => [
                     'exist' => [
                       'id',
                     ],
                   ],
-                  'transform' => [
-                    'req' => '`reqdata`',
-                    'res' => '`body`',
-                  ],
-                  'parts' => [
-                    'pages',
-                    '{id}',
+                  'response' => [
+                    'kind' => 'json',
+                    'media' => 'application/json',
                   ],
                 ],
               ],

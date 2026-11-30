@@ -1,5 +1,5 @@
 
-const envlocal = __dirname + '/../../../.env.local'
+const envlocal = __dirname + '/../../../SDKREL/.env.local'
 require('../../utility').loadEnvLocal(envlocal)
 
 const Path = require('node:path')
@@ -36,6 +36,8 @@ describe('EntityNameEntity', async () => {
     const ent = testsdk.EntityName()
     assert(null != ent)
   })
+
+  // <[SLOT:failure]>
 
 
   test('basic', async (t) => {

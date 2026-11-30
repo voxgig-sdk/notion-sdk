@@ -1,15 +1,6 @@
 {
-  "NAME": "NOTION",
-  "Name": "Notion",
   "def": "notion-pages-databases-only.json",
   "main": {
-    "api": {
-      "entity": {},
-      "guide": {}
-    },
-    "custom": {
-      "plurals": {}
-    },
     "def": {
       "desc": ""
     },
@@ -33,6 +24,7 @@
         "repr": "auto"
       },
       "contributor": {},
+      "copies": "merge",
       "doc": {
         "active": true,
         "assets": {
@@ -53,7 +45,7 @@
         },
         "edition": {
           "github-pages": {
-            "active": true,
+            "active": false,
             "base": "node_modules/@voxgig/docgen/project/.sdk",
             "brand": {},
             "filter": {
@@ -68,6 +60,7 @@
               "path": "docs"
             },
             "package": "@voxgig/docgen",
+            "published": false,
             "site": {
               "active": true
             },
@@ -90,6 +83,7 @@
               "path": "SUMMARY.md"
             },
             "package": "@voxgig/docgen",
+            "published": false,
             "site": {
               "active": true
             },
@@ -126,68 +120,75 @@
           "alias": {
             "field": {}
           },
-          "fields": [
-            {
-              "active": true,
-              "name": "created_time",
-              "req": false,
-              "type": "`$STRING`"
+          "fields": {
+            "created_time": {
+              "a": true,
+              "h": "Created Time",
+              "n": "created_time",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "id",
-              "req": false,
-              "type": "`$STRING`"
+            "id": {
+              "a": true,
+              "h": "Id",
+              "n": "id",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "last_edited_time",
-              "req": false,
-              "type": "`$STRING`"
+            "last_edited_time": {
+              "a": true,
+              "h": "Last Edited Time",
+              "n": "last_edited_time",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "object",
-              "req": false,
-              "type": "`$STRING`"
+            "object": {
+              "a": true,
+              "h": "Object",
+              "n": "object",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "parent",
+            "parent": {
+              "a": true,
+              "h": "Parent",
+              "n": "parent",
               "op": {
                 "create": {
                   "req": true,
                   "type": "`$OBJECT`"
                 }
               },
-              "req": false,
-              "type": "`$OBJECT`"
+              "r": false,
+              "t": "`$OBJECT`"
             },
-            {
-              "active": true,
-              "name": "properties",
+            "properties": {
+              "a": true,
+              "h": "Properties",
+              "n": "properties",
               "op": {
                 "create": {
                   "req": true,
                   "type": "`$OBJECT`"
                 }
               },
-              "req": false,
-              "type": "`$OBJECT`"
+              "r": false,
+              "t": "`$OBJECT`"
             },
-            {
-              "active": true,
-              "name": "title",
+            "title": {
+              "a": true,
+              "h": "Title",
+              "n": "title",
               "op": {
                 "create": {
                   "req": true,
                   "type": "`$ARRAY`"
                 }
               },
-              "req": false,
-              "type": "`$ARRAY`"
+              "r": false,
+              "t": "`$ARRAY`"
             }
-          ],
+          },
           "id": {
             "field": "id",
             "name": "id"
@@ -195,28 +196,38 @@
           "name": "database",
           "op": {
             "create": {
+              "active": true,
               "input": "data",
               "name": "create",
               "points": [
                 {
-                  "active": true,
-                  "args": {},
-                  "contract": {
+                  "a": true,
+                  "bf": [
+                    "parent",
+                    "properties",
+                    "title"
+                  ],
+                  "co": {
                     "id": "POST /databases",
-                    "json": "{\"operationId\":\"createDatabase\",\"parameters\":[],\"protocol\":\"http\",\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"parent\":{\"properties\":{\"page_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"},\"title\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"required\":[\"parent\",\"title\",\"properties\"],\"type\":\"object\"}}},\"required\":true},\"responses\":{\"200\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"created_time\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"last_edited_time\":{\"type\":\"string\"},\"object\":{\"type\":\"string\"},\"parent\":{\"properties\":{\"page_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"},\"title\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"type\":\"object\"}}},\"description\":\"The created database\"}},\"security\":[{\"bearerAuth\":[]}],\"securitySchemes\":{\"bearerAuth\":{\"scheme\":\"bearer\",\"type\":\"http\"}},\"securitySource\":\"definition\"}",
                     "source": "openapi3",
-                    "version": 1
+                    "version": 2
                   },
-                  "kind": "http",
-                  "method": "POST",
-                  "orig": "/databases",
-                  "segments": [
+                  "g": {},
+                  "k": "http",
+                  "m": "POST",
+                  "o": "/databases",
+                  "q": {},
+                  "r": {},
+                  "rs": {
+                    "kind": "json",
+                    "media": "application/json"
+                  },
+                  "s": [
                     {
                       "lit": "databases"
                     }
                   ],
-                  "select": {},
-                  "transform": {
+                  "t": {
                     "req": "`reqdata`",
                     "res": "`body`"
                   }
@@ -224,33 +235,43 @@
               ]
             },
             "load": {
+              "active": true,
               "input": "data",
               "name": "load",
               "points": [
                 {
-                  "active": true,
-                  "args": {
+                  "a": true,
+                  "co": {
+                    "id": "GET /databases/{id}",
+                    "source": "openapi3",
+                    "version": 2
+                  },
+                  "g": {
                     "params": [
                       {
-                        "active": true,
-                        "kind": "param",
-                        "name": "id",
-                        "orig": "id",
-                        "reqd": true,
-                        "type": "`$STRING`"
+                        "a": true,
+                        "k": "param",
+                        "n": "id",
+                        "or": "id",
+                        "r": true,
+                        "t": "`$STRING`"
                       }
                     ]
                   },
-                  "contract": {
-                    "id": "GET /databases/{id}",
-                    "json": "{\"operationId\":\"getDatabase\",\"parameters\":[{\"in\":\"path\",\"name\":\"id\",\"required\":true,\"schema\":{\"type\":\"string\"}}],\"protocol\":\"http\",\"responses\":{\"200\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"created_time\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"last_edited_time\":{\"type\":\"string\"},\"object\":{\"type\":\"string\"},\"parent\":{\"properties\":{\"page_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"},\"title\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"type\":\"object\"}}},\"description\":\"The requested database\"}},\"security\":[{\"bearerAuth\":[]}],\"securitySchemes\":{\"bearerAuth\":{\"scheme\":\"bearer\",\"type\":\"http\"}},\"securitySource\":\"definition\"}",
-                    "source": "openapi3",
-                    "version": 1
+                  "k": "http",
+                  "m": "GET",
+                  "o": "/databases/{id}",
+                  "q": {
+                    "exist": [
+                      "id"
+                    ]
                   },
-                  "kind": "http",
-                  "method": "GET",
-                  "orig": "/databases/{id}",
-                  "segments": [
+                  "r": {},
+                  "rs": {
+                    "kind": "json",
+                    "media": "application/json"
+                  },
+                  "s": [
                     {
                       "lit": "databases"
                     },
@@ -258,12 +279,7 @@
                       "var": "id"
                     }
                   ],
-                  "select": {
-                    "exist": [
-                      "id"
-                    ]
-                  },
-                  "transform": {
+                  "t": {
                     "req": "`reqdata`",
                     "res": "`body`"
                   }
@@ -271,33 +287,47 @@
               ]
             },
             "update": {
+              "active": true,
               "input": "data",
               "name": "update",
               "points": [
                 {
-                  "active": true,
-                  "args": {
+                  "a": true,
+                  "bf": [
+                    "properties",
+                    "title"
+                  ],
+                  "co": {
+                    "id": "PATCH /databases/{id}",
+                    "source": "openapi3",
+                    "version": 2
+                  },
+                  "g": {
                     "params": [
                       {
-                        "active": true,
-                        "kind": "param",
-                        "name": "id",
-                        "orig": "id",
-                        "reqd": true,
-                        "type": "`$STRING`"
+                        "a": true,
+                        "k": "param",
+                        "n": "id",
+                        "or": "id",
+                        "r": true,
+                        "t": "`$STRING`"
                       }
                     ]
                   },
-                  "contract": {
-                    "id": "PATCH /databases/{id}",
-                    "json": "{\"operationId\":\"updateDatabase\",\"parameters\":[{\"in\":\"path\",\"name\":\"id\",\"required\":true,\"schema\":{\"type\":\"string\"}}],\"protocol\":\"http\",\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"properties\":{\"type\":\"object\"},\"title\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"type\":\"object\"}}},\"required\":true},\"responses\":{\"200\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"created_time\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"last_edited_time\":{\"type\":\"string\"},\"object\":{\"type\":\"string\"},\"parent\":{\"properties\":{\"page_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"},\"title\":{\"items\":{\"type\":\"object\"},\"type\":\"array\"}},\"type\":\"object\"}}},\"description\":\"The updated database\"}},\"security\":[{\"bearerAuth\":[]}],\"securitySchemes\":{\"bearerAuth\":{\"scheme\":\"bearer\",\"type\":\"http\"}},\"securitySource\":\"definition\"}",
-                    "source": "openapi3",
-                    "version": 1
+                  "k": "http",
+                  "m": "PATCH",
+                  "o": "/databases/{id}",
+                  "q": {
+                    "exist": [
+                      "id"
+                    ]
                   },
-                  "kind": "http",
-                  "method": "PATCH",
-                  "orig": "/databases/{id}",
-                  "segments": [
+                  "r": {},
+                  "rs": {
+                    "kind": "json",
+                    "media": "application/json"
+                  },
+                  "s": [
                     {
                       "lit": "databases"
                     },
@@ -305,12 +335,7 @@
                       "var": "id"
                     }
                   ],
-                  "select": {
-                    "exist": [
-                      "id"
-                    ]
-                  },
-                  "transform": {
+                  "t": {
                     "req": "`reqdata`",
                     "res": "`body`"
                   }
@@ -327,62 +352,69 @@
           "alias": {
             "field": {}
           },
-          "fields": [
-            {
-              "active": true,
-              "name": "archived",
-              "req": false,
-              "type": "`$BOOLEAN`"
+          "fields": {
+            "archived": {
+              "a": true,
+              "h": "Archived",
+              "n": "archived",
+              "r": false,
+              "t": "`$BOOLEAN`"
             },
-            {
-              "active": true,
-              "name": "created_time",
-              "req": false,
-              "type": "`$STRING`"
+            "created_time": {
+              "a": true,
+              "h": "Created Time",
+              "n": "created_time",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "id",
-              "req": false,
-              "type": "`$STRING`"
+            "id": {
+              "a": true,
+              "h": "Id",
+              "n": "id",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "last_edited_time",
-              "req": false,
-              "type": "`$STRING`"
+            "last_edited_time": {
+              "a": true,
+              "h": "Last Edited Time",
+              "n": "last_edited_time",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "object",
-              "req": false,
-              "type": "`$STRING`"
+            "object": {
+              "a": true,
+              "h": "Object",
+              "n": "object",
+              "r": false,
+              "t": "`$STRING`"
             },
-            {
-              "active": true,
-              "name": "parent",
+            "parent": {
+              "a": true,
+              "h": "Parent",
+              "n": "parent",
               "op": {
                 "create": {
                   "req": true,
                   "type": "`$OBJECT`"
                 }
               },
-              "req": false,
-              "type": "`$OBJECT`"
+              "r": false,
+              "t": "`$OBJECT`"
             },
-            {
-              "active": true,
-              "name": "properties",
+            "properties": {
+              "a": true,
+              "h": "Properties",
+              "n": "properties",
               "op": {
                 "create": {
                   "req": true,
                   "type": "`$OBJECT`"
                 }
               },
-              "req": false,
-              "type": "`$OBJECT`"
+              "r": false,
+              "t": "`$OBJECT`"
             }
-          ],
+          },
           "id": {
             "field": "id",
             "name": "id"
@@ -390,28 +422,37 @@
           "name": "page",
           "op": {
             "create": {
+              "active": true,
               "input": "data",
               "name": "create",
               "points": [
                 {
-                  "active": true,
-                  "args": {},
-                  "contract": {
+                  "a": true,
+                  "bf": [
+                    "parent",
+                    "properties"
+                  ],
+                  "co": {
                     "id": "POST /pages",
-                    "json": "{\"operationId\":\"createPage\",\"parameters\":[],\"protocol\":\"http\",\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"parent\":{\"properties\":{\"database_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"}},\"required\":[\"parent\",\"properties\"],\"type\":\"object\"}}},\"required\":true},\"responses\":{\"200\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"archived\":{\"type\":\"boolean\"},\"created_time\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"last_edited_time\":{\"type\":\"string\"},\"object\":{\"type\":\"string\"},\"parent\":{\"properties\":{\"database_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"}},\"type\":\"object\"}}},\"description\":\"The created page\"}},\"security\":[{\"bearerAuth\":[]}],\"securitySchemes\":{\"bearerAuth\":{\"scheme\":\"bearer\",\"type\":\"http\"}},\"securitySource\":\"definition\"}",
                     "source": "openapi3",
-                    "version": 1
+                    "version": 2
                   },
-                  "kind": "http",
-                  "method": "POST",
-                  "orig": "/pages",
-                  "segments": [
+                  "g": {},
+                  "k": "http",
+                  "m": "POST",
+                  "o": "/pages",
+                  "q": {},
+                  "r": {},
+                  "rs": {
+                    "kind": "json",
+                    "media": "application/json"
+                  },
+                  "s": [
                     {
                       "lit": "pages"
                     }
                   ],
-                  "select": {},
-                  "transform": {
+                  "t": {
                     "req": "`reqdata`",
                     "res": "`body`"
                   }
@@ -419,33 +460,43 @@
               ]
             },
             "load": {
+              "active": true,
               "input": "data",
               "name": "load",
               "points": [
                 {
-                  "active": true,
-                  "args": {
+                  "a": true,
+                  "co": {
+                    "id": "GET /pages/{id}",
+                    "source": "openapi3",
+                    "version": 2
+                  },
+                  "g": {
                     "params": [
                       {
-                        "active": true,
-                        "kind": "param",
-                        "name": "id",
-                        "orig": "id",
-                        "reqd": true,
-                        "type": "`$STRING`"
+                        "a": true,
+                        "k": "param",
+                        "n": "id",
+                        "or": "id",
+                        "r": true,
+                        "t": "`$STRING`"
                       }
                     ]
                   },
-                  "contract": {
-                    "id": "GET /pages/{id}",
-                    "json": "{\"operationId\":\"getPage\",\"parameters\":[{\"in\":\"path\",\"name\":\"id\",\"required\":true,\"schema\":{\"type\":\"string\"}}],\"protocol\":\"http\",\"responses\":{\"200\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"archived\":{\"type\":\"boolean\"},\"created_time\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"last_edited_time\":{\"type\":\"string\"},\"object\":{\"type\":\"string\"},\"parent\":{\"properties\":{\"database_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"}},\"type\":\"object\"}}},\"description\":\"The requested page\"}},\"security\":[{\"bearerAuth\":[]}],\"securitySchemes\":{\"bearerAuth\":{\"scheme\":\"bearer\",\"type\":\"http\"}},\"securitySource\":\"definition\"}",
-                    "source": "openapi3",
-                    "version": 1
+                  "k": "http",
+                  "m": "GET",
+                  "o": "/pages/{id}",
+                  "q": {
+                    "exist": [
+                      "id"
+                    ]
                   },
-                  "kind": "http",
-                  "method": "GET",
-                  "orig": "/pages/{id}",
-                  "segments": [
+                  "r": {},
+                  "rs": {
+                    "kind": "json",
+                    "media": "application/json"
+                  },
+                  "s": [
                     {
                       "lit": "pages"
                     },
@@ -453,12 +504,7 @@
                       "var": "id"
                     }
                   ],
-                  "select": {
-                    "exist": [
-                      "id"
-                    ]
-                  },
-                  "transform": {
+                  "t": {
                     "req": "`reqdata`",
                     "res": "`body`"
                   }
@@ -466,33 +512,47 @@
               ]
             },
             "update": {
+              "active": true,
               "input": "data",
               "name": "update",
               "points": [
                 {
-                  "active": true,
-                  "args": {
+                  "a": true,
+                  "bf": [
+                    "archived",
+                    "properties"
+                  ],
+                  "co": {
+                    "id": "PATCH /pages/{id}",
+                    "source": "openapi3",
+                    "version": 2
+                  },
+                  "g": {
                     "params": [
                       {
-                        "active": true,
-                        "kind": "param",
-                        "name": "id",
-                        "orig": "id",
-                        "reqd": true,
-                        "type": "`$STRING`"
+                        "a": true,
+                        "k": "param",
+                        "n": "id",
+                        "or": "id",
+                        "r": true,
+                        "t": "`$STRING`"
                       }
                     ]
                   },
-                  "contract": {
-                    "id": "PATCH /pages/{id}",
-                    "json": "{\"operationId\":\"updatePage\",\"parameters\":[{\"in\":\"path\",\"name\":\"id\",\"required\":true,\"schema\":{\"type\":\"string\"}}],\"protocol\":\"http\",\"requestBody\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"archived\":{\"type\":\"boolean\"},\"properties\":{\"type\":\"object\"}},\"type\":\"object\"}}},\"required\":true},\"responses\":{\"200\":{\"content\":{\"application/json\":{\"schema\":{\"properties\":{\"archived\":{\"type\":\"boolean\"},\"created_time\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"last_edited_time\":{\"type\":\"string\"},\"object\":{\"type\":\"string\"},\"parent\":{\"properties\":{\"database_id\":{\"type\":\"string\"}},\"type\":\"object\"},\"properties\":{\"type\":\"object\"}},\"type\":\"object\"}}},\"description\":\"The updated page\"}},\"security\":[{\"bearerAuth\":[]}],\"securitySchemes\":{\"bearerAuth\":{\"scheme\":\"bearer\",\"type\":\"http\"}},\"securitySource\":\"definition\"}",
-                    "source": "openapi3",
-                    "version": 1
+                  "k": "http",
+                  "m": "PATCH",
+                  "o": "/pages/{id}",
+                  "q": {
+                    "exist": [
+                      "id"
+                    ]
                   },
-                  "kind": "http",
-                  "method": "PATCH",
-                  "orig": "/pages/{id}",
-                  "segments": [
+                  "r": {},
+                  "rs": {
+                    "kind": "json",
+                    "media": "application/json"
+                  },
+                  "s": [
                     {
                       "lit": "pages"
                     },
@@ -500,12 +560,7 @@
                       "var": "id"
                     }
                   ],
-                  "select": {
-                    "exist": [
-                      "id"
-                    ]
-                  },
-                  "transform": {
+                  "t": {
                     "req": "`reqdata`",
                     "res": "`body`"
                   }
@@ -540,8 +595,9 @@
               "now": "`$FUNCTION`",
               "onEntry": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "Request/response capture ring buffer for debugging",
           "hook": {
             "GetData": {
               "active": false,
@@ -565,6 +621,10 @@
             },
             "PreDone": {
               "active": true,
+              "await": false
+            },
+            "PrePoint": {
+              "active": false,
               "await": false
             },
             "PreRequest": {
@@ -592,6 +652,10 @@
               "await": false
             },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -627,11 +691,14 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "Request/response capture ring buffer for debugging",
+          "title": "Debug capture",
           "transport": "none",
           "version": "0.0.1"
         },
@@ -657,8 +724,9 @@
             "optspec": {
               "keygen": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "Idempotency keys for safe retries of mutating operations",
           "hook": {
             "GetData": {
               "active": false,
@@ -677,6 +745,14 @@
               "await": false
             },
             "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
               "active": false,
               "await": false
             },
@@ -700,7 +776,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -736,11 +820,14 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "Idempotency keys for safe retries of mutating operations",
+          "title": "Idempotency",
           "transport": "none",
           "version": "0.0.1"
         },
@@ -752,10 +839,12 @@
               "active": false
             },
             "optspec": {
-              "now": "`$FUNCTION`"
+              "now": "`$FUNCTION`",
+              "sink": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "Statistics capture: per-operation counters and latency",
           "hook": {
             "GetData": {
               "active": false,
@@ -812,6 +901,10 @@
             "SetData": {
               "active": false,
               "await": false
+            },
+            "SetMatch": {
+              "active": false,
+              "await": false
             }
           },
           "name": "metrics",
@@ -845,11 +938,14 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "Statistics capture: per-operation counters and latency",
+          "title": "Metrics",
           "transport": "none",
           "version": "0.0.1"
         },
@@ -863,6 +959,7 @@
               "cursorParam": "cursor",
               "firstVar": "first",
               "limitParam": "limit",
+              "next": "auto",
               "pageParam": "page",
               "startPage": 1
             },
@@ -870,8 +967,9 @@
               "limit": "`$NUMBER`",
               "ops": "`$LIST`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "Pagination signals for list operations",
           "hook": {
             "GetData": {
               "active": false,
@@ -890,6 +988,14 @@
               "await": false
             },
             "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
               "active": false,
               "await": false
             },
@@ -913,7 +1019,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -949,11 +1063,14 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "Pagination signals for list operations",
+          "title": "Paging",
           "transport": "none",
           "version": "0.0.1"
         },
@@ -963,15 +1080,16 @@
           "config": {
             "options": {
               "active": false,
-              "burst": 5,
               "rate": 5
             },
             "optspec": {
+              "burst": "`$NUMBER`",
               "now": "`$FUNCTION`",
               "sleep": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "Client-side rate limiting via a token bucket",
           "hook": {
             "GetData": {
               "active": false,
@@ -990,6 +1108,14 @@
               "await": false
             },
             "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
               "active": false,
               "await": false
             },
@@ -1013,7 +1139,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -1049,11 +1183,14 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "Client-side rate limiting via a token bucket",
+          "title": "Rate limiting",
           "transport": "wrap",
           "version": "0.0.1"
         },
@@ -1081,8 +1218,9 @@
               "jitter": "`$BOOLEAN`",
               "sleep": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "Automatic retry of transient failures with exponential backoff",
           "hook": {
             "GetData": {
               "active": false,
@@ -1101,6 +1239,14 @@
               "await": false
             },
             "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
               "active": false,
               "await": false
             },
@@ -1124,7 +1270,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -1160,11 +1314,233 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "Automatic retry of transient failures with exponential backoff",
+          "title": "Retry",
+          "transport": "wrap",
+          "version": "0.0.1"
+        },
+        "station": {
+          "active": true,
+          "base": "node_modules/@voxgig/sdkgen-station/.sdk",
+          "config": {
+            "options": {
+              "active": false,
+              "capture": "meta",
+              "fromEnv": true,
+              "instance": "",
+              "profile": "",
+              "register": true,
+              "secret": "",
+              "url": ""
+            },
+            "optspec": {
+              "as": "`$STRING`",
+              "calleropts": "`$MAP`",
+              "station": "`$ANY`"
+            },
+            "strict": true
+          },
+          "deps": {
+            "csharp": {
+              "Voxgig.Station": {
+                "active": true,
+                "kind": "prod",
+                "version": "0.5.0"
+              }
+            },
+            "dart": {
+              "voxgig_station": {
+                "active": true,
+                "kind": "prod",
+                "version": ">=0.5.0"
+              }
+            },
+            "elixir": {
+              "voxgig_station": {
+                "active": true,
+                "kind": "prod",
+                "version": ">=0.5.0"
+              }
+            },
+            "go": {
+              "github.com/voxgig/station/go": {
+                "active": true,
+                "kind": "prod",
+                "version": "v0.5.0"
+              }
+            },
+            "java": {
+              "com.voxgig:station": {
+                "active": true,
+                "kind": "prod",
+                "version": "0.5.0"
+              }
+            },
+            "js": {
+              "@voxgig/station-js": {
+                "active": true,
+                "kind": "peer",
+                "version": ">=0.5.0"
+              }
+            },
+            "kotlin": {
+              "com.voxgig:station": {
+                "active": true,
+                "kind": "prod",
+                "version": "0.5.0"
+              }
+            },
+            "php": {
+              "voxgig/station": {
+                "active": true,
+                "kind": "prod",
+                "version": "0.5.0"
+              }
+            },
+            "py": {
+              "voxgig-station": {
+                "active": true,
+                "kind": "prod",
+                "version": "0.5.0"
+              }
+            },
+            "rb": {
+              "voxgig_station": {
+                "active": true,
+                "kind": "prod",
+                "version": "0.5.0"
+              }
+            },
+            "rust": {
+              "voxgig_station": {
+                "active": true,
+                "kind": "prod",
+                "version": ">=0.5.0"
+              }
+            },
+            "swift": {
+              "VoxgigStation": {
+                "active": true,
+                "kind": "prod",
+                "url": "https://github.com/voxgig/station-swift",
+                "version": "0.5.0"
+              }
+            },
+            "ts": {
+              "@voxgig/station": {
+                "active": true,
+                "kind": "peer",
+                "version": ">=0.5.0"
+              }
+            }
+          },
+          "hook": {
+            "GetData": {
+              "active": false,
+              "await": false
+            },
+            "GetMatch": {
+              "active": false,
+              "await": false
+            },
+            "PostConstruct": {
+              "active": true,
+              "await": false
+            },
+            "PostConstructEntity": {
+              "active": false,
+              "await": false
+            },
+            "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
+              "active": true,
+              "await": false
+            },
+            "PrePoint": {
+              "active": true,
+              "await": false
+            },
+            "PreRequest": {
+              "active": false,
+              "await": false
+            },
+            "PreResponse": {
+              "active": false,
+              "await": false
+            },
+            "PreResult": {
+              "active": false,
+              "await": false
+            },
+            "PreSpec": {
+              "active": false,
+              "await": false
+            },
+            "PreTarget": {
+              "active": false,
+              "await": false
+            },
+            "PreUnexpected": {
+              "active": true,
+              "await": false
+            },
+            "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
+              "active": false,
+              "await": false
+            }
+          },
+          "name": "station",
+          "needs": {},
+          "origname": "",
+          "package": "@voxgig/sdkgen-station",
+          "plugin": {},
+          "spec": {},
+          "target": {
+            "c": {
+              "deps": {}
+            },
+            "go": {
+              "deps": {}
+            },
+            "go-cli": {
+              "deps": {}
+            },
+            "go-mcp": {
+              "deps": {}
+            },
+            "js": {
+              "deps": {}
+            },
+            "lua": {
+              "deps": {}
+            },
+            "php": {
+              "deps": {}
+            },
+            "py": {
+              "deps": {}
+            },
+            "rb": {
+              "deps": {}
+            },
+            "ts": {
+              "deps": {}
+            }
+          },
+          "title": "Station control surface binding for outbound integrations",
           "transport": "wrap",
           "version": "0.0.1"
         },
@@ -1179,8 +1555,9 @@
               "entity": "`$MAP`",
               "net": "`$MAP`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "In-memory mock transport for testing without a live server",
           "hook": {
             "GetData": {
               "active": true,
@@ -1199,6 +1576,10 @@
               "await": false
             },
             "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
               "active": false,
               "await": false
             },
@@ -1223,6 +1604,10 @@
               "await": false
             },
             "PreTarget": {
+              "active": false,
+              "await": false
+            },
+            "PreUnexpected": {
               "active": false,
               "await": false
             },
@@ -1266,11 +1651,14 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "In-memory mock transport for testing without a live server",
+          "title": "Test transport",
           "transport": "base",
           "version": "0.0.1"
         },
@@ -1284,10 +1672,12 @@
             },
             "optspec": {
               "clearTimer": "`$FUNCTION`",
+              "now": "`$FUNCTION`",
               "setTimer": "`$FUNCTION`"
             },
-            "strict": false
+            "strict": true
           },
+          "description": "Per-request timeout with transport abort",
           "hook": {
             "GetData": {
               "active": false,
@@ -1306,6 +1696,14 @@
               "await": false
             },
             "PostOperation": {
+              "active": false,
+              "await": false
+            },
+            "PreDone": {
+              "active": false,
+              "await": false
+            },
+            "PrePoint": {
               "active": false,
               "await": false
             },
@@ -1329,7 +1727,15 @@
               "active": false,
               "await": false
             },
+            "PreUnexpected": {
+              "active": false,
+              "await": false
+            },
             "SetData": {
+              "active": false,
+              "await": false
+            },
+            "SetMatch": {
               "active": false,
               "await": false
             }
@@ -1365,11 +1771,14 @@
             "py": {
               "deps": {}
             },
+            "rb": {
+              "deps": {}
+            },
             "ts": {
               "deps": {}
             }
           },
-          "title": "Per-request timeout with transport abort",
+          "title": "Timeout",
           "transport": "wrap",
           "version": "0.0.1"
         }
@@ -1384,28 +1793,28 @@
           "param": {},
           "step": [
             {
-              "active": true,
-              "data": {},
-              "input": {
+              "a": true,
+              "d": {},
+              "i": {
                 "ref": "database_ref01"
               },
-              "match": {},
-              "op": "create",
-              "spec": [],
-              "valid": []
+              "m": {},
+              "o": "create",
+              "s": [],
+              "v": []
             },
             {
-              "active": true,
-              "data": {},
-              "input": {
+              "a": true,
+              "d": {},
+              "i": {
                 "ref": "database_ref01",
                 "srcdatavar": "database_ref01_data",
                 "suffix": "_up0",
                 "textfield": "created_time"
               },
-              "match": {},
-              "op": "update",
-              "spec": [
+              "m": {},
+              "o": "update",
+              "s": [
                 {
                   "apply": "TextFieldMark",
                   "def": {
@@ -1413,22 +1822,22 @@
                   }
                 }
               ],
-              "valid": []
+              "v": []
             },
             {
-              "active": true,
-              "data": {},
-              "input": {
+              "a": true,
+              "d": {},
+              "i": {
                 "ref": "database_ref01",
                 "srcdatavar": "database_ref01_data",
                 "suffix": "_dt0"
               },
-              "match": {
+              "m": {
                 "id": "database01"
               },
-              "op": "load",
-              "spec": [],
-              "valid": [
+              "o": "load",
+              "s": [],
+              "v": [
                 {
                   "apply": "TextFieldMark",
                   "def": {
@@ -1448,28 +1857,28 @@
           "param": {},
           "step": [
             {
-              "active": true,
-              "data": {},
-              "input": {
+              "a": true,
+              "d": {},
+              "i": {
                 "ref": "page_ref01"
               },
-              "match": {},
-              "op": "create",
-              "spec": [],
-              "valid": []
+              "m": {},
+              "o": "create",
+              "s": [],
+              "v": []
             },
             {
-              "active": true,
-              "data": {},
-              "input": {
+              "a": true,
+              "d": {},
+              "i": {
                 "ref": "page_ref01",
                 "srcdatavar": "page_ref01_data",
                 "suffix": "_up0",
                 "textfield": "created_time"
               },
-              "match": {},
-              "op": "update",
-              "spec": [
+              "m": {},
+              "o": "update",
+              "s": [
                 {
                   "apply": "TextFieldMark",
                   "def": {
@@ -1477,22 +1886,22 @@
                   }
                 }
               ],
-              "valid": []
+              "v": []
             },
             {
-              "active": true,
-              "data": {},
-              "input": {
+              "a": true,
+              "d": {},
+              "i": {
                 "ref": "page_ref01",
                 "srcdatavar": "page_ref01_data",
                 "suffix": "_dt0"
               },
-              "match": {
+              "m": {
                 "id": "page01"
               },
-              "op": "load",
-              "spec": [],
-              "valid": [
+              "o": "load",
+              "s": [],
+              "v": [
                 {
                   "apply": "TextFieldMark",
                   "def": {
@@ -1503,6 +1912,9 @@
             }
           ]
         }
+      },
+      "http": {
+        "useragent": ""
       },
       "info": {
         "description": "Create, read, and update Notion pages and databases.",
@@ -1527,16 +1939,23 @@
       "optspec": {
         "allow": {
           "method": "GET,PUT,POST,PATCH,DELETE,OPTIONS",
-          "op": "create,update,load,list,remove,command,direct,graphql"
+          "op": "create,update,patch,load,list,remove,command,direct,graphql"
         },
         "apikey": "",
         "auth": {
           "basic": false,
+          "in": "",
+          "name": "",
           "prefix": ""
         },
         "base": "http://localhost:8000",
         "clean": {
-          "keys": "key,token,id"
+          "active": true,
+          "hint": "0",
+          "keys": "key,secret,token,password,passwd,authorization,cookie,credential,signature",
+          "mask": "[redacted]",
+          "min": "4",
+          "values": ""
         },
         "entity": {
           "`$CHILD`": {
@@ -1564,7 +1983,25 @@
             "`$OPEN`": true
           }
         },
+        "tls": {
+          "ca": "",
+          "fingerprint": ""
+        },
         "utility": {}
+      },
+      "phase": {
+        "build": {
+          "active": true
+        },
+        "top": {
+          "active": true
+        }
+      },
+      "publisher": {
+        "name": "",
+        "official": false,
+        "security": "",
+        "url": ""
       },
       "repo": {
         "host": "github.com",
@@ -1581,6 +2018,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {},
           "ext": "c",
           "feature": {
@@ -1589,6 +2027,15 @@
               "tests/sdk_pipeline_test.c"
             ],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "all",
+              "build",
+              "check-tls",
+              "clean",
+              "test"
+            ]
           },
           "module": {
             "goversion": "",
@@ -1603,13 +2050,16 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
           "provides": {
+            "schema": true,
             "sekreto": true
           },
           "publish": {
+            "recipe": false,
             "registry": {
               "active": false,
               "name": "none",
@@ -1637,6 +2087,7 @@
           "superseded": [
             "tests/runner.h"
           ],
+          "surface": "",
           "title": "C"
         },
         "go": {
@@ -1649,6 +2100,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {},
           "ext": "go",
           "feature": {
@@ -1656,6 +2108,11 @@
               "test/feature_test.go"
             ],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -1670,13 +2127,16 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
           "provides": {
+            "schema": true,
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "",
@@ -1705,7 +2165,8 @@
             "test/runner_test.go",
             "test/struct_runner_test.go"
           ],
-          "title": "Golang"
+          "surface": "",
+          "title": "Go"
         },
         "go-cli": {
           "active": true,
@@ -1717,11 +2178,15 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "go",
           "deps": {},
           "ext": "go",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": []
           },
           "module": {
             "goversion": "",
@@ -1736,6 +2201,7 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
@@ -1758,6 +2224,7 @@
           },
           "provides": {},
           "publish": {
+            "recipe": false,
             "registry": {
               "active": false,
               "name": "",
@@ -1782,6 +2249,7 @@
             "version": "0.0.1"
           },
           "superseded": [],
+          "surface": "cli",
           "title": "Go CLI"
         },
         "go-mcp": {
@@ -1794,11 +2262,15 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "go",
           "deps": {},
           "ext": "go",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": []
           },
           "module": {
             "goversion": "",
@@ -1813,6 +2285,7 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
@@ -1835,6 +2308,7 @@
           },
           "provides": {},
           "publish": {
+            "recipe": false,
             "registry": {
               "active": false,
               "name": "",
@@ -1859,7 +2333,11 @@
             "version": "0.0.1"
           },
           "superseded": [],
-          "title": "Go MCP server"
+          "surface": "mcp",
+          "title": "Go MCP server",
+          "tool": {
+            "write": false
+          }
         },
         "js": {
           "active": true,
@@ -1871,6 +2349,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {
             "dotenv": {
               "active": true,
@@ -1882,6 +2361,11 @@
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -1896,6 +2380,7 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
@@ -1904,6 +2389,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "npm",
@@ -1930,6 +2416,7 @@
           "superseded": [
             "test/runner.js"
           ],
+          "surface": "",
           "title": "JavaScript"
         },
         "lua": {
@@ -1942,6 +2429,7 @@
           "comment": {
             "line": "--"
           },
+          "consumes": "",
           "deps": {
             "dkjson": {
               "active": true,
@@ -1951,8 +2439,16 @@
           },
           "ext": "lua",
           "feature": {
-            "fullset": [],
+            "fullset": [
+              "test/feature_test.lua"
+            ],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "clean",
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -1967,13 +2463,16 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
           "provides": {
+            "schema": true,
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "luarocks",
@@ -2001,6 +2500,7 @@
           "superseded": [
             "test/struct_runner.lua"
           ],
+          "surface": "",
           "title": "Lua"
         },
         "php": {
@@ -2013,11 +2513,18 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {},
           "ext": "php",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish",
+              "test"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2032,13 +2539,16 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
           "provides": {
+            "schema": true,
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "packagist",
@@ -2066,6 +2576,7 @@
           "superseded": [
             "test/StructRunner.php"
           ],
+          "surface": "",
           "title": "PHP"
         },
         "py": {
@@ -2078,17 +2589,18 @@
           "comment": {
             "line": "#"
           },
-          "deps": {
-            "requests": {
-              "active": true,
-              "kind": "prod",
-              "version": "2.33"
-            }
-          },
+          "consumes": "",
+          "deps": {},
           "ext": "py",
           "feature": {
             "fullset": [],
             "trim": true
+          },
+          "make": {
+            "unix": [
+              "clean",
+              "publish"
+            ]
           },
           "module": {
             "goversion": "",
@@ -2103,13 +2615,16 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
           "provides": {
+            "schema": true,
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "pypi",
@@ -2137,7 +2652,90 @@
           "superseded": [
             "test/struct_runner.py"
           ],
+          "surface": "",
           "title": "Python"
+        },
+        "rb": {
+          "active": true,
+          "author": {
+            "name": "",
+            "url": ""
+          },
+          "base": "node_modules/@voxgig/sdkgen/project/.sdk",
+          "comment": {
+            "line": "#"
+          },
+          "consumes": "",
+          "deps": {
+            "json": {
+              "active": true,
+              "kind": "prod",
+              "version": "*"
+            }
+          },
+          "ext": "rb",
+          "feature": {
+            "fullset": [],
+            "trim": true
+          },
+          "make": {
+            "unix": [
+              "publish",
+              "test"
+            ]
+          },
+          "module": {
+            "goversion": "",
+            "name": "notion",
+            "package": "",
+            "path": ""
+          },
+          "name": "rb",
+          "origname": "",
+          "output": {
+            "adopt": false,
+            "create": true,
+            "path": "",
+            "repo": "",
+            "root": false,
+            "sdkrel": ""
+          },
+          "package": "@voxgig/sdkgen",
+          "provides": {
+            "schema": true,
+            "sekreto": true
+          },
+          "publish": {
+            "recipe": true,
+            "registry": {
+              "active": false,
+              "name": "rubygems",
+              "package": "",
+              "state": "pending",
+              "url": "https://rubygems.org",
+              "vault": {
+                "alias": "gem",
+                "env": "",
+                "recipe": "gem"
+              }
+            },
+            "tag": {
+              "active": true,
+              "prefix": "",
+              "vault": {
+                "alias": "github",
+                "recipe": "github"
+              },
+              "via": "port"
+            },
+            "version": "0.0.1"
+          },
+          "srcfeature": false,
+          "superseded": [
+            "test/struct_runner.rb"
+          ],
+          "surface": "",
+          "title": "Ruby"
         },
         "ts": {
           "active": true,
@@ -2149,6 +2747,7 @@
           "comment": {
             "line": "//"
           },
+          "consumes": "",
           "deps": {
             "@types/node": {
               "active": true,
@@ -2166,6 +2765,11 @@
             "fullset": [],
             "trim": true
           },
+          "make": {
+            "unix": [
+              "publish"
+            ]
+          },
           "module": {
             "goversion": "",
             "name": "notion",
@@ -2179,6 +2783,7 @@
             "create": true,
             "path": "",
             "repo": "",
+            "root": false,
             "sdkrel": ""
           },
           "package": "@voxgig/sdkgen",
@@ -2187,6 +2792,7 @@
             "sekreto": true
           },
           "publish": {
+            "recipe": true,
             "registry": {
               "active": false,
               "name": "npm",
@@ -2218,6 +2824,7 @@
             "src/feature/secrets/sekreto/provider/Registry.ts",
             "src/feature/secrets/sekreto/provider/http.ts"
           ],
+          "surface": "",
           "title": "TypeScript"
         }
       },
@@ -2227,12 +2834,20 @@
           "base": "",
           "strict": true
         }
+      },
+      "text": {
+        "about_md": "",
+        "docs_url": "",
+        "entity_desc": {},
+        "homepage": "",
+        "meta_source": "",
+        "summary": "",
+        "tagline": "",
+        "title": "",
+        "website": ""
       }
     }
   },
   "name": "notion",
-  "name-": "notion",
-  "name_": "notion",
-  "name__orig": "notion",
   "origin": "voxgig-sdk"
 }

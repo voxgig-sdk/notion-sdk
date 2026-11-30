@@ -39,10 +39,10 @@ class ProjectNameEntityBase {
   }
 
 
-  // True once a successful `remove` resolves on this instance. `remove`
+  // True once a remove has marked this instance deleted. A remove
   // resolves to the entity like every other operation, and the instance KEEPS
   // the data it held — a caller can still read what was deleted — but it is
-  // no longer a live record. See AGENTS.md.
+  // no longer a live record.
   markDeleted() {
     this._deleted = true
   }
@@ -96,23 +96,27 @@ class ProjectNameEntityBase {
 
   // Streaming operations. Runs `action` through the full pipeline and returns
   // an async iterator over result items, so the `streaming` feature's
-  // incremental output is reachable from a generated entity (a normal op call
-  // materialises the whole result). `callopts` parameterises the call:
-  //   - inbound (download): iterate the yielded items/chunks (from the
-  //     streaming feature when active, else the materialised items);
-  //   - outbound (upload): pass an async-iterable `body` to stream a request
-  //     payload — it is attached to the request so the transport can send it;
-  //   - `ctrl` (pipeline control) and `signal` (AbortSignal) are honoured.
+  // incremental output, when that feature is active, is reachable from a
+  // generated entity (a normal op call materialises the whole result).
+  // `callopts` parameterises the call:
+  //   - iterate the yielded items/chunks (from the streaming feature when
+  //     active, else the materialised items);
+  //   - `ctrl` (pipeline control) and `signal` (AbortSignal) are honoured:
+  //     an abort cancels the request and ends the iteration.
   async *stream(action, args, callopts) {
     const utility = this._utility
     const {
       makeContext, done, featureHook,
-      makePoint, makeSpec, makeRequest, makeResponse, makeResult,
+      // The registry name is `makeError`; `error` is the local alias.
+      makeError: error,
     } = utility
 
     callopts = callopts || {}
-    const signal = callopts.signal
     const ctrl = { ...(callopts.ctrl || {}), stream: callopts }
+    if (null != callopts.signal) {
+      ctrl.signal = callopts.signal
+    }
+    const signal = ctrl.signal
 
     const ctx = makeContext({
       opname: action,
@@ -122,51 +126,93 @@ class ProjectNameEntityBase {
       ...(args || {}),
     }, this._entctx)
 
-    // Outbound: expose the caller's async-iterable payload so the request
-    // builder / transport can stream it as the request body.
-    if (null != callopts.body) {
-      ctx.reqdata = { ...(ctx.reqdata || {}), body$: callopts.body }
-      ctx.stream_out = callopts.body
-    }
+    let predone = false
 
     try {
-      let fres
-
-      fres = featureHook(ctx, 'PrePoint'); if (fres instanceof Promise) { await fres }
-      ctx.out.point = makePoint(ctx); if (ctx.out.point instanceof Error) { throw ctx.out.point }
-
-      fres = featureHook(ctx, 'PreSpec'); if (fres instanceof Promise) { await fres }
-      ctx.out.spec = makeSpec(ctx); if (ctx.out.spec instanceof Error) { throw ctx.out.spec }
-
-      fres = featureHook(ctx, 'PreRequest'); if (fres instanceof Promise) { await fres }
-      ctx.out.request = await makeRequest(ctx); if (ctx.out.request instanceof Error) { throw ctx.out.request }
-
-      fres = featureHook(ctx, 'PreResponse'); if (fres instanceof Promise) { await fres }
-      ctx.out.response = await makeResponse(ctx); if (ctx.out.response instanceof Error) { throw ctx.out.response }
-
-      fres = featureHook(ctx, 'PreResult'); if (fres instanceof Promise) { await fres }
-      ctx.out.result = await makeResult(ctx); if (ctx.out.result instanceof Error) { throw ctx.out.result }
-
-      fres = featureHook(ctx, 'PreDone'); if (fres instanceof Promise) { await fres }
-
+      const failed = await this._streamSteps(ctx)
+      if (null == failed) {
+        predone = true
+        const fres = featureHook(ctx, 'PreDone')
+        if (fres instanceof Promise) { await fres }
+      }
       const result = ctx.result
 
       // Inbound: prefer the streaming feature's incremental iterator; else
       // fall back to the materialised items so `stream` always yields.
-      if (result && 'function' === typeof result.stream) {
+      if (null == failed && result && 'function' === typeof result.stream) {
+        // done() does not run on this path, so its record is cleaned here.
+        utility.cleanExplain(ctx)
         for await (const item of result.stream()) {
           if (signal && signal.aborted) { return }
           yield item
         }
       }
       else {
-        const data = done(ctx)
+        // A failed step leaves through makeError, as an operation's does.
+        const data = null == failed ? done(ctx) : error(ctx, failed)
         const items = Array.isArray(data) ? data : (null == data ? [] : [data])
         for (const item of items) {
           if (signal && signal.aborted) { return }
           yield item
         }
       }
+    }
+    catch (err) {
+      // What a hook throws here must not escape the cleaning below.
+      try {
+        if (!ctx.unexpectedFired) {
+          const fres = featureHook(ctx, 'PreUnexpected')
+          if (fres instanceof Promise) { await fres }
+        }
+      }
+      catch (hookerr) {
+        err = hookerr
+      }
+
+      // An abort ends the stream quietly, whenever it lands.
+      const e = this._unexpected(ctx, err)
+      if (e && true !== signal?.aborted) { throw e }
+    }
+    finally {
+      if (!predone) {
+        await this._lateDone(ctx)
+      }
+    }
+  }
+
+
+  // The steps before PreDone, with their hooks; the first that fails
+  // hands back its error.
+  async _streamSteps(ctx) {
+    const {
+      featureHook, makePoint, makeSpec, makeRequest, makeResponse, makeResult,
+    } = this._utility
+
+    let fres
+
+    fres = featureHook(ctx, 'PrePoint'); if (fres instanceof Promise) { await fres }
+    ctx.out.point = makePoint(ctx); if (ctx.out.point instanceof Error) { return ctx.out.point }
+
+    fres = featureHook(ctx, 'PreSpec'); if (fres instanceof Promise) { await fres }
+    ctx.out.spec = makeSpec(ctx); if (ctx.out.spec instanceof Error) { return ctx.out.spec }
+
+    fres = featureHook(ctx, 'PreRequest'); if (fres instanceof Promise) { await fres }
+    ctx.out.request = await makeRequest(ctx); if (ctx.out.request instanceof Error) { return ctx.out.request }
+
+    fres = featureHook(ctx, 'PreResponse'); if (fres instanceof Promise) { await fres }
+    ctx.out.response = await makeResponse(ctx); if (ctx.out.response instanceof Error) { return ctx.out.response }
+
+    fres = featureHook(ctx, 'PreResult'); if (fres instanceof Promise) { await fres }
+    ctx.out.result = await makeResult(ctx); if (ctx.out.result instanceof Error) { return ctx.out.result }
+  }
+
+
+  // PreDone on an exit that left before it. What the hook throws leaves
+  // cleaned, in place of the error already on its way out.
+  async _lateDone(ctx) {
+    try {
+      const fres = this._utility.featureHook(ctx, 'PreDone')
+      if (fres instanceof Promise) { await fres }
     }
     catch (err) {
       const e = this._unexpected(ctx, err)
@@ -200,7 +246,6 @@ class ProjectNameEntityBase {
     const clean = this._utility.clean
     const struct = this._utility.struct
 
-    const delprop = struct.delprop
     const clone = struct.clone
     const merge = struct.merge
 
@@ -209,8 +254,7 @@ class ProjectNameEntityBase {
     ctrl.err = err
 
     if (ctrl.explain) {
-      ctx.ctrl.explain = clean(ctx, ctx.ctrl.explain)
-      delprop(ctx.ctrl.explain.result, 'err')
+      this._utility.cleanExplain(ctx)
 
       if (null != ctx.result && null != ctx.result.err) {
         ctrl.explain.err = clean(ctx, merge([
@@ -240,7 +284,8 @@ class ProjectNameEntityBase {
       return undefined
     }
 
-    return err
+    // An error a hook threw never passed through makeError.
+    return clean(ctx, err)
   }
 
 }

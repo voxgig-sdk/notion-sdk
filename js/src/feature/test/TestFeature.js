@@ -4,6 +4,47 @@ const { BaseFeature } = require('../base/BaseFeature')
 
 const S_NOT_FOUND = 'Not found'
 
+// The `%04x%04x%04x%04x` every other target mints, so the id's shape does not
+// depend on which language answered.
+function mintId() {
+  let out = ''
+  for (let i = 0; i < 4; i++) {
+    out += ((Math.random() * 0x10000) | 0).toString(16).padStart(4, '0')
+  }
+  return out
+}
+
+
+
+// The entity's declared identity field (`entity.id.field`), where it names
+// one other than the `id` every record already carries.
+function declaredIdField(config, getpath, entityName) {
+  const field = getpath(config, ['entity', entityName, 'id', 'field'])
+  return 'string' === typeof field && '' !== field && 'id' !== field ? field : null
+}
+
+
+// The record the mock keeps: the request data without `$body`, which only the
+// wire carries.
+function recordOf(reqdata) {
+  const out = { ...(reqdata || {}) }
+  delete out.$body
+  return out
+}
+
+
+// The key a list response wraps each record under, where the response
+// transform is `["`$EACH`", "body", { "`$MERGE`": "`.<key>`" }]`.
+function itemEnvelopeKey(restf) {
+  if (!Array.isArray(restf) || 3 !== restf.length ||
+    '`$EACH`' !== restf[0] || 'body' !== restf[1]) {
+    return null
+  }
+  const merge = restf[2]?.['`$MERGE`']
+  const m = 'string' === typeof merge ? merge.match(/^`\.([^.`$]+)`$/) : null
+  return null == m ? null : m[1]
+}
+
 
 class TestFeature extends BaseFeature {
   version = '0.0.1'
@@ -31,6 +72,10 @@ class TestFeature extends BaseFeature {
     walk(entity, (k, v, _parent, path) => {
       if (2 === size(path)) {
         setprop(v, 'id', k)
+        const idField = declaredIdField(ctx.config, struct.getpath, String(path[0]))
+        if (null != idField) {
+          setprop(v, idField, k)
+        }
       }
       return v
     })
@@ -58,6 +103,10 @@ class TestFeature extends BaseFeature {
       // whose responses happen to be unwrapped.
       function envelope(data) {
         const restf = getprop(getprop(ctx.point, 'transform', {}), 'res')
+        const itemkey = itemEnvelopeKey(restf)
+        if (null != itemkey && Array.isArray(data)) {
+          return data.map((item) => ({ [itemkey]: item }))
+        }
         if (null == data || 'string' !== typeof restf) {
           return data
         }
@@ -132,15 +181,16 @@ class TestFeature extends BaseFeature {
           return respond(200, out)
         }
       }
-      else if ('update' === op.name) {
-        const args = self.buildArgs(ctx, op, ctx.reqdata)
+      else if ('update' === op.name || 'patch' === op.name) {
+        const args = self.buildArgs(ctx, op, recordOf(ctx.reqdata))
         const found = select(entmap, args)
         const ent = getelem(found, 0)
         if (null == ent) {
+          // update miss: 404, never another record
           return respond(404, undefined, { statusText: S_NOT_FOUND })
         }
         else {
-          merge([ent, (ctx.reqdata || {})])
+          merge([ent, recordOf(ctx.reqdata)])
           delprop(ent, '$KEY')
           const out = clone(ent)
           return respond(200, out)
@@ -150,31 +200,33 @@ class TestFeature extends BaseFeature {
         const args = self.buildArgs(ctx, op, ctx.reqmatch)
         const found = select(entmap, args)
         const ent = getelem(found, 0)
-        if (null == ent) {
-          return respond(404, undefined, { statusText: S_NOT_FOUND })
-        }
-        else {
+        // Remove only the first matched entity. If nothing matches,
+        // succeed as a no-op rather than erroring.
+        if (null != ent) {
           delprop(entmap, getprop(ent, 'id'))
-          return respond(200)
         }
+        return respond(200)
       }
       else if ('create' === op.name) {
-        const args = self.buildArgs(ctx, op, ctx.reqdata)
+        const args = self.buildArgs(ctx, op, recordOf(ctx.reqdata))
         let id = param(ctx, 'id')
         if (null == id) {
-          id = ((1e4 * Math.random() | 0).toString(16) +
-            (1e4 * Math.random() | 0).toString(16) +
-            (1e4 * Math.random() | 0).toString(16) +
-            (1e4 * Math.random() | 0).toString(16)).padEnd(16, '0')
+          id = mintId()
         }
 
-        const ent = clone(ctx.reqdata)
+        const ent = clone(recordOf(ctx.reqdata))
         setprop(ent, 'id', id)
+        const idField = declaredIdField(ctx.config, struct.getpath, getprop(op, 'entity'))
+        if (null != idField && null == getprop(ent, idField)) {
+          setprop(ent, idField, id)
+        }
         setprop(entmap, id, ent)
         delprop(ent, '$KEY')
         const out = clone(ent)
         return respond(200, out)
       }
+
+      return respond(404, undefined, { statusText: 'Unknown operation' })
     }
 
     // Optional network behaviour simulation over the mock transport. Enable
@@ -203,10 +255,12 @@ class TestFeature extends BaseFeature {
       return max <= min ? min : min + ((max - min) >> 1)
     }
 
-    function sleep(ms) {
+    function sleep(ms, signal) {
       if (null == ms || 0 >= ms) { return Promise.resolve() }
-      if ('function' === typeof net.sleep) { return Promise.resolve(net.sleep(ms)) }
-      return new Promise((r) => setTimeout(r, ms))
+      if ('function' === typeof net.sleep) { return self._untilAbort(Promise.resolve(net.sleep(ms)), signal) }
+      let timer
+      return self._untilAbort(new Promise((r) => { timer = setTimeout(r, ms) }), signal,
+        () => clearTimeout(timer))
     }
 
     return async function netsimFetcher(ctx, url, fetchdef) {
@@ -214,15 +268,15 @@ class TestFeature extends BaseFeature {
       const call = self._netcalls
 
       if (true === net.offline) {
-        await sleep(pickLatency())
+        await sleep(pickLatency(), fetchdef?.signal)
         return ctx.error('netsim_offline', 'Simulated network offline (URL was: "' + url + '")')
       }
       if (call <= (net.errorTimes | 0)) {
-        await sleep(pickLatency())
+        await sleep(pickLatency(), fetchdef?.signal)
         return ctx.error('netsim_conn', 'Simulated connection error (call ' + call + ')')
       }
       if (call <= (net.failTimes | 0)) {
-        await sleep(pickLatency())
+        await sleep(pickLatency(), fetchdef?.signal)
         const status = null == net.failStatus ? 503 : net.failStatus
         return {
           status,
@@ -232,7 +286,7 @@ class TestFeature extends BaseFeature {
           headers: { forEach(_cb) { }, get(_k) { return undefined } },
         }
       }
-      await sleep(pickLatency())
+      await sleep(pickLatency(), fetchdef?.signal)
       return inner(ctx, url, fetchdef)
     }
   }
@@ -289,7 +343,36 @@ class TestFeature extends BaseFeature {
     const qand = []
     const q = { '`$AND`': qand }
 
-    for (let k of keysof(args)) {
+    const idfrom = getpath(ctx.config, [
+      'entity', getprop(ctx.entity, 'name'), 'id', 'from']) || {}
+
+    const nest = (path, value) => {
+      const keys = String(path).split('.')
+      let out = value
+      for (let i = keys.length - 1; 0 <= i; i--) {
+        out = { [keys[i]]: out }
+      }
+      return out
+    }
+
+    const match = ctx.match || {}
+    const data = ctx.data || {}
+    const names = [...keysof(args)]
+
+    // With no id in the call, the entity's held id (or composite parts) stands in.
+    if (null == getprop(args, 'id')) {
+      const parts = getpath(ctx.config, ['entity', getprop(ctx.entity, 'name'), 'id', 'parts']) ||
+        ('list' === opname ? [] : ['id'])
+      for (const part of parts) {
+        const pname = String(part)
+        if (!names.includes(pname) &&
+          (null != getprop(match, pname) || null != getprop(data, pname))) {
+          names.push(pname)
+        }
+      }
+    }
+
+    for (let k of names) {
       if ('id' === k || !isempty(select(reqd, k))) {
         const v = param(ctx, k)
         const ka = getprop(op.alias, k)
@@ -297,6 +380,14 @@ class TestFeature extends BaseFeature {
         let qor = [{ [k]: v }]
         if (null != ka) {
           qor.push({ [ka]: v })
+        }
+
+        // An ALTERNATIVE, never a replacement: the parameter name still
+        // matches a record that happens to carry it flat, so a seed written
+        // either way is found. `$OR` is what makes that safe.
+        const kf = getprop(idfrom, k)
+        if (null != kf && k !== kf) {
+          qor.push(nest(kf, v))
         }
 
         qor = { '`$OR`': qor }

@@ -4,7 +4,7 @@
 
 The C SDK for the Notion API — an entity-oriented client following idiomatic C conventions (explicit structs, function-pointer vtables, and a trailing `PNError**` out-param for errors).
 
-The SDK exposes the API as capitalised, semantic **Entities** — for example `notion_database(client, NULL)` — each
+The SDK exposes the API as semantic **Entities** — for example `notion_database(client, NULL)` — each
 carrying a small, uniform set of operations (`load`, `create`, `update`) instead of raw URL
 paths and query strings. You work with named resources and verbs, which
 keeps the cognitive load low.
@@ -15,7 +15,7 @@ keeps the cognitive load low.
 
 ## Install
 C has no central package registry — a release is the git tag
-(`c/vX.Y.Z`, see [Releases](https://github.com/voxgig-sdk/notion-sdk/releases)). Build from a
+(`c/vX.Y.Z`, see [Tags](https://github.com/voxgig-sdk/notion-sdk/tags)). Build from a
 source checkout with the bundled `Makefile`; the voxgig struct library is
 vendored under `utility/struct`, so there are no external dependencies to
 fetch:
@@ -25,80 +25,190 @@ cd c && make          # builds libsdk.a
 cd c && make test     # builds + runs the test binaries
 ```
 
-Link your program against `libsdk.a` and include `core/api.h`:
+Link your program against `libsdk.a` and the libraries `make -s ldlibs`
+prints, and include `core/api.h`:
 
 ```bash
 cc -I c/core -I c/utility/struct \
-   myapp.c c/libsdk.a -lm -o myapp
+   myapp.c c/libsdk.a $(make -s -C c ldlibs) -o myapp
+```
+
+Every global name in `libsdk.a` carries this SDK's prefix
+(`notion_sdk_prepare`, `notion_cmap`, ...), so one program can link several
+generated SDKs. `make` maps each short name to its prefixed one in
+`c/core/prefix.h`, which the SDK is compiled with, and each name its
+headers declare in `c/core/prefix_api.h`, which `core/api.h` includes,
+so your code keeps the short names and the SDK's private names never rename
+your own. Include `core/api.h` before any other SDK header, and give each SDK
+a source file of its own: the headers of two SDKs declare the same type names.
+
+
+### On Windows
+
+The Makefile's `all`, `build`, `check-tls`, `clean`, and `test` recipes run Unix shell commands: on Windows, run
+them from Git Bash or WSL. Its other recipes call the toolchain
+directly and run from any shell, and each one names the command it runs.
+
+## Set up with a coding agent
+
+To add this SDK to a project with a coding agent, paste this prompt into
+the agent in that project:
+
+```text
+Add the Notion Pages and Databases API SDK for C to this project.
+Install it from the release tag at https://github.com/voxgig-sdk/notion-sdk/tags. Its test client is `test_sdk(NULL, NULL)`.
+Write one test that builds the test client, which answers from an
+in-memory mock with no network or credentials, calls one entity
+operation and checks the result. Entity operations return the entity,
+not plain data. Run the test until it passes.
+Then show me how to build the live client with my API key.
 ```
 
 
 ## Tutorial: your first API call
 
-This tutorial walks through creating a client, listing entities, and
-loading a specific record.
+This tutorial walks through creating a client and loading a specific record.
 
 ### 1. Create a client
 
 ```c
+#include <stdio.h>
+#include <stdlib.h>
 #include "core/api.h"
 
-NotionSDK* client = notion_sdk_new(cmap(1,
-    "apikey", v_str(getenv("NOTION_APIKEY"))));
 PNError* err = NULL;
+NotionSDK* client = notion_sdk_new(cmap(1,
+    "apikey", v_str(getenv("NOTION_APIKEY"))), &err);
+if (NULL == client) {
+    fprintf(stderr, "%s\n", err->msg);
+    exit(1);
+}
 ```
 
-### 3. Load a database
+### 2. Load a database
 
-`load()` returns the bare record and sets `*err` on failure.
+`load()` returns the entity and sets `*err` on failure; `vt->data` reads
+its record.
 
 ```c
 Entity* database = notion_database(client, NULL);
-voxgig_value* database_rec = database->vt->load(database, cmap(1, "id", v_str("example_id")), NULL, &err);
+Entity* loaded = database->vt->load(database, cmap(1, "id", v_str("example_id")), NULL, &err);
 if (err) {
     fprintf(stderr, "load failed: %s\n", err->msg);
 } else {
-    printf("%s\n", voxgig_to_json(database_rec));
+    printf("%s\n", voxgig_to_json(loaded->vt->data(loaded, NULL)));
 }
 ```
 
-### 4. Create, update, and remove
+### 3. Create and update
 
 ```c
-// Create — returns the bare created record
-voxgig_value* created = database->vt->create(database, cmap(2, "created_time", v_str("example_created_time"), "last_edited_time", v_str("example_last_edited_time")), NULL, &err);
+// Create — returns the created entity, or NULL with *err set
+Entity* created = database->vt->create(database, cmap(3, "parent", v_map(), "properties", v_map(), "title", v_list()), NULL, &err);
+voxgig_value* created_id = created
+    ? getp(created->vt->data(created, NULL), "id") : v_undef();
 
 // Update
-database->vt->update(database, cmap(3, "id", getp(created, "id"), "created_time", v_str("example_created_time"), "last_edited_time", v_str("example_last_edited_time")), NULL, &err);
+database->vt->update(database, cmap(3, "id", created_id, "properties", v_map(), "title", v_list()), NULL, &err);
 
 ```
 
+
+## Use with Station
+
+This SDK ships as a [voxgig/station](https://github.com/voxgig/station)
+plugin: bind it to a local `Station` and outbound configuration,
+credentials, and observability move to one place. The feature is
+present but **off by default** — nothing changes until you bind.
+
+### Declarative: `station.json` + `station.sdk()`
+
+Declare an instance in `station.json` at the repo root (committable —
+names and stores, never values):
+
+```json
+{ "station": 1,
+  "profiles": { "default": {
+    "sdk": { "notion": { } } } } }
+```
+
+Then get the client where you need it:
+
+1. `station = Station.open()` — reads and validates `station.json`;
+   constructs nothing.
+2. `client = station.sdk('notion')` — built on first ask and cached,
+   so the same name returns the same client.
+
+Loading this package does not register it with the station
+library, so register the factory once at startup —
+`Station.provide('notion', ...)`, one line — and every other line of
+configuration stays in `station.json`.
+
+A second instance of the same API is one more key — `"notion$test"`
+beside `"notion"` — and `station.sdk('notion$test')` returns it.
+SDK features are configured in the same file too: fleet-wide, per api,
+or per instance. `station.check()` resolves and constructs every
+active instance without sending a request — run it in CI.
+
+### The secret name derives from the instance
+
+The credential comes from [sekreto](https://github.com/voxgig/sekreto)
+under a name derived from the **instance** name — the instance token
+lowercased, plus `.apikey`. The untagged instance `notion` derives
+`notion.apikey` — by default the `NOTION_APIKEY` environment
+variable this README already documents, unchanged. A tagged instance
+derives its own: `notion$test` → `notion_test.apikey` →
+`NOTION_TEST_APIKEY` — each instance is a separate credentialed use
+of the API, and its env var is derivable from the name you chose. To
+pin a name instead, set `secret` on the instance block, or at the
+api level for several instances sharing one key. Point a profile at a
+vault later and application code does not change; sekreto's own
+documentation covers the stores. The key stays out of `options()` and
+`prepare()` output; `station.tap(...)` shows live traffic.
+
+### Imperative: inverted binding — the retrofit path
+
+Bind through the constructor this SDK already has (inverted
+binding): open a station, then construct with station-built options —
+`station.options()` merges the handle, the activation entry, and the
+correct feature order into the plain options the constructor accepts.
+
+With no `station.json` at all this runs solo with everything
+defaulted — the two-line form is how an existing application starts.
+
+Station failures surface through this SDK's own error path
+(`err.code`, `station_*`); the codes are catalogued in
+[station error codes](https://github.com/voxgig/sdkgen/blob/main/docs/reference/station-errors.md).
 
 ## Error handling
 
-Entity operations reject on failure, so wrap them in `try` / `catch`:
+Entity operations set `*err` on failure, so check `err` after each call:
 
-```ts
-try {
-  const database = await client.Database().load({ id: "example_id" })
-  console.log(database)
-} catch (err) {
-  console.error('load failed:', err)
+```c
+Entity* database = notion_database(client, NULL);
+PNError* err = NULL;
+database->vt->load(database, cmap(1, "id", v_str("example_id")), NULL, &err);
+if (err) {
+    fprintf(stderr, "load failed: %s\n", err->msg);
+} else {
+    printf("%s\n", voxgig_to_json(database->vt->data(database, NULL)));
 }
 ```
 
-The low-level `direct()` method does **not** throw — it returns the
-value or an `Error`, so check the result before using it:
+`sdk_direct()` does **not** set `*err` for an error response — it
+returns the result map. Branch on `ok`; on failure `status` holds the HTTP
+status (for error responses) and `err` holds a transport error:
 
-```ts
-const result = await client.direct({
-  path: '/api/resource/{id}',
-  method: 'GET',
-  params: { id: 'example_id' },
-})
+```c
+PNError* err = NULL;
+voxgig_value* result = sdk_direct(client, cmap(3,
+    "path", v_str("/databases/{id}"),
+    "method", v_str("GET"),
+    "params", cmap(1, "id", v_str("example_id"))), &err);
 
-if (result instanceof Error) {
-  throw result
+if (!voxgig_as_bool(getp(result, "ok"))) {
+    fprintf(stderr, "request failed: %lld %s\n",
+        (long long)to_int(getp(result, "status")), voxgig_to_json(getp(result, "err")));
 }
 ```
 
@@ -112,7 +222,7 @@ For endpoints not covered by entity operations:
 ```c
 PNError* err = NULL;
 voxgig_value* result = sdk_direct(client, cmap(3,
-    "path", v_str("/api/resource/{id}"),
+    "path", v_str("/databases/{id}"),
     "method", v_str("GET"),
     "params", cmap(1, "id", v_str("example"))), &err);
 
@@ -134,8 +244,8 @@ a result map you branch on via `getp(result, "ok")`.
 ```c
 PNError* err = NULL;
 voxgig_value* fetchdef = sdk_prepare(client, cmap(3,
-    "path", v_str("/api/resource/{id}"),
-    "method", v_str("DELETE"),
+    "path", v_str("/databases/{id}"),
+    "method", v_str("GET"),
     "params", cmap(1, "id", v_str("example"))), &err);
 
 printf("%s\n", get_str(fetchdef, "url"));
@@ -151,30 +261,65 @@ Create a mock client for unit testing — no server required:
 NotionSDK* client = test_sdk(NULL, NULL);
 PNError* err = NULL;
 
-// Entity ops return the bare record and set *err on failure.
+// Entity ops return the entity and set *err on failure.
 Entity* database = notion_database(client, NULL);
-voxgig_value* database_rec = database->vt->load(database, cmap(1, "id", v_str("test01")), NULL, &err);
-// database_rec contains the mock response record
+Entity* result = database->vt->load(database, cmap(1, "id", v_str("test01")), NULL, &err);
+// result->vt->data(result, NULL) is the mock response record
 ```
+
+### Send requests over HTTP and HTTPS
+
+On a POSIX system the SDK sends each request itself: HTTP/1.1 on a
+socket, one request per connection. It reads a response framed by
+`Content-Length`, by chunks or by the connection closing, gives up on an
+exchange 30 seconds after it starts to connect, refuses a response larger
+than 32 MiB, and follows no redirect. Looking up the host comes before those
+30 seconds, and is bounded by the system resolver alone. A failure to
+connect, send or read is a `fetch_transport` error. On Windows there is no
+default transport: supply `options.system.fetch`, described next.
+
+`https://` binds the platform's OpenSSL: `make` uses it wherever its headers
+are installed (`make TLS=openssl` insists on it), and a program linking
+`libsdk.a` links what `make -s ldlibs` prints. The server's certificate is
+verified against the system's trust store and its name against the host, and
+nothing turns that off. A build made with `TLS=none` links no TLS library and
+refuses every `https://` request. The `tls` client option changes what is
+trusted, for a local service with a self-signed certificate:
+
+- `tls.fingerprint` is the SHA-256 fingerprint of the one certificate to
+  trust in place of any store, bare or colon-paired.
+  `openssl x509 -noout -fingerprint -sha256 -in cert.pem` prints it, and the
+  host name is still checked against that certificate.
+- `tls.ca` is PEM text, the only authority trusted; with a fingerprint
+  beside it, both must hold.
+
+Where the option sets neither, two environment variables do:
+`NOTION_CA_BUNDLE` names a PEM file of roots added to the system's, and
+`NOTION_TLS_PIN` is a fingerprint, as `tls.fingerprint` is.
+
 
 ### Use a custom fetch function
 
 Replace the HTTP transport with your own function (the same shape the test
-transport uses):
+transport uses). A response is read through its `json` only when it carries
+a `body`:
 
 ```c
 static voxgig_value* mock_fetch(void* ud, voxgig_value* args) {
     (void)ud; (void)args;
-    return cmap(4,
+    return cmap(5,
         "status", v_num(200),
         "statusText", v_str("OK"),
         "headers", v_map(),
+        "body", v_str("{\"id\":\"mock01\"}"),
         "json", json_thunk(cmap(1, "id", v_str("mock01"))));
 }
 
+PNError* err = NULL;
 NotionSDK* client = notion_sdk_new(cmap(2,
     "base", v_str("http://localhost:8080"),
-    "system", cmap(1, "fetch", vfn(mock_fetch, NULL))));
+    "system", cmap(1, "fetch", vfn(mock_fetch, NULL))), &err);
+if (NULL == client) fprintf(stderr, "%s\n", err->msg);
 ```
 
 ### Point at a different server
@@ -182,20 +327,16 @@ NotionSDK* client = notion_sdk_new(cmap(2,
 Override the base URL to reach a local or staging server:
 
 ```c
+PNError* err = NULL;
 NotionSDK* client = notion_sdk_new(cmap(1,
-    "base", v_str("http://localhost:8080")));
+    "base", v_str("http://localhost:8080")), &err);
+if (NULL == client) fprintf(stderr, "%s\n", err->msg);
 ```
 
-### Run live tests
+### Run the test suite
 
-Create a `.env.local` file at the project root:
-
-```
-NOTION_TEST_LIVE=TRUE
-NOTION_APIKEY=<your-key>
-```
-
-Then run:
+The generated suite runs offline, against the mock transport. This SDK
+has no live tests.
 
 ```bash
 cd c && make test
@@ -209,7 +350,8 @@ cd c && make test
 ```c
 #include "core/api.h"
 
-NotionSDK* client = notion_sdk_new(options);
+PNError* err = NULL;
+NotionSDK* client = notion_sdk_new(options, &err);
 ```
 
 Creates a new SDK client. `options` is a `voxgig_value*` map (`NULL` for
@@ -221,8 +363,10 @@ none) carrying any of the following keys:
 | `base` | `string` | Base URL of the API server. |
 | `prefix` | `string` | URL path prefix prepended to all requests. |
 | `suffix` | `string` | URL path suffix appended to all requests. |
+| `headers` | `map` | Headers sent with every request. |
 | `feature` | `map` | Feature activation flags. |
-| `system` | `map` | System overrides (e.g. a custom `fetch`). |
+| `system` | `map` | System overrides, such as a custom fetch function. |
+| `tls` | `map` | Trust for the transport's TLS: `fingerprint`, the server certificate's SHA-256, bare or colon-paired, or `ca`, a PEM trusted as the authority. Verification stays on. |
 
 ### test_sdk
 
@@ -248,9 +392,9 @@ All entities share the same `EntityVT` vtable, reached via `e->vt->...`.
 
 | Method | Signature | Description |
 | --- | --- | --- |
-| `load` | `(Entity*, reqmatch, ctrl, PNError**) -> voxgig_value*` | Load a single entity by match criteria. |
-| `create` | `(Entity*, reqdata, ctrl, PNError**) -> voxgig_value*` | Create a new entity. |
-| `update` | `(Entity*, reqdata, ctrl, PNError**) -> voxgig_value*` | Update an existing entity. |
+| `load` | `(Entity*, reqmatch, ctrl, PNError**) -> Entity*` | Load a single entity by match criteria. |
+| `create` | `(Entity*, reqdata, ctrl, PNError**) -> Entity*` | Create a new entity. |
+| `update` | `(Entity*, reqdata, ctrl, PNError**) -> Entity*` | Update an existing entity. |
 | `data` | `(Entity*, args) -> voxgig_value*` | Get entity data (pass a map to set). |
 | `matchv` | `(Entity*, args) -> voxgig_value*` | Get entity match criteria (pass a map to set). |
 | `make` | `(Entity*) -> Entity*` | Create a new instance with the same options. |
@@ -258,10 +402,9 @@ All entities share the same `EntityVT` vtable, reached via `e->vt->...`.
 
 ### Result shape
 
-Entity operations return the bare result data (a `voxgig_value` map for
-single-entity ops, a List for `list`) and set `*err` to a `PNError*` on
-failure. Always initialise `PNError* err = NULL;` and check it after the
-call.
+Entity operations return the entity; `vt->data` reads an entity's record. On
+failure they return `NULL` and set `*err` to a `PNError*`. Always
+initialise `PNError* err = NULL;` and check it after the call.
 
 The `sdk_direct()` escape hatch never sets `*err` for a non-2xx response —
 it returns a result map you branch on via `getp(result, "ok")`:
@@ -289,9 +432,9 @@ On error, `ok` is `false` and `err` carries the error value.
 | `properties` |  |
 | `title` |  |
 
-Operations: Create, Load, Update.
+Operations: load, create, update.
 
-API path: `/databases`
+API path: `/databases/{id}`
 
 #### Page
 
@@ -305,9 +448,9 @@ API path: `/databases`
 | `parent` |  |
 | `properties` |  |
 
-Operations: Create, Load, Update.
+Operations: load, create, update.
 
-API path: `/pages`
+API path: `/pages/{id}`
 
 
 
@@ -322,9 +465,9 @@ Create an instance: `Entity* database = notion_database(client, NULL);`
 
 | Method | Description |
 | --- | --- |
-| `vt->create(e, reqdata, ctrl, &err)` | Create a new entity with the given data. |
-| `vt->load(e, reqmatch, ctrl, &err)` | Load a single entity by match criteria. |
-| `vt->update(e, reqdata, ctrl, &err)` | Update an existing entity. |
+| `Entity* vt->load(e, reqmatch, ctrl, &err)` | Load a single entity by match criteria. |
+| `Entity* vt->create(e, reqdata, ctrl, &err)` | Create a new entity with the given data. |
+| `Entity* vt->update(e, reqdata, ctrl, &err)` | Update an existing entity. |
 
 #### Fields
 
@@ -342,14 +485,21 @@ Create an instance: `Entity* database = notion_database(client, NULL);`
 
 ```c
 Entity* database = notion_database(client, NULL);
-voxgig_value* database_rec = database->vt->load(database, cmap(1, "id", v_str("database_id")), NULL, &err);
+Entity* loaded = database->vt->load(database, cmap(1, "id", v_str("database_id")), NULL, &err);
+if (loaded) {
+    printf("%s\n", voxgig_to_json(loaded->vt->data(loaded, NULL)));
+}
 ```
 
 #### Example: Create
 
 ```c
 Entity* database = notion_database(client, NULL);
-voxgig_value* database_rec = database->vt->create(database, NULL, NULL, &err);
+Entity* created = database->vt->create(database, cmap(3,
+    "parent", v_map(),  // voxgig_value* (map)
+    "properties", v_map(),  // voxgig_value* (map)
+    "title", v_list())  // voxgig_value* (list)
+, NULL, &err);
 ```
 
 
@@ -361,9 +511,9 @@ Create an instance: `Entity* page = notion_page(client, NULL);`
 
 | Method | Description |
 | --- | --- |
-| `vt->create(e, reqdata, ctrl, &err)` | Create a new entity with the given data. |
-| `vt->load(e, reqmatch, ctrl, &err)` | Load a single entity by match criteria. |
-| `vt->update(e, reqdata, ctrl, &err)` | Update an existing entity. |
+| `Entity* vt->load(e, reqmatch, ctrl, &err)` | Load a single entity by match criteria. |
+| `Entity* vt->create(e, reqdata, ctrl, &err)` | Create a new entity with the given data. |
+| `Entity* vt->update(e, reqdata, ctrl, &err)` | Update an existing entity. |
 
 #### Fields
 
@@ -381,44 +531,50 @@ Create an instance: `Entity* page = notion_page(client, NULL);`
 
 ```c
 Entity* page = notion_page(client, NULL);
-voxgig_value* page_rec = page->vt->load(page, cmap(1, "id", v_str("page_id")), NULL, &err);
+Entity* loaded = page->vt->load(page, cmap(1, "id", v_str("page_id")), NULL, &err);
+if (loaded) {
+    printf("%s\n", voxgig_to_json(loaded->vt->data(loaded, NULL)));
+}
 ```
 
 #### Example: Create
 
 ```c
 Entity* page = notion_page(client, NULL);
-voxgig_value* page_rec = page->vt->create(page, NULL, NULL, &err);
+Entity* created = page->vt->create(page, cmap(2,
+    "parent", v_map(),  // voxgig_value* (map)
+    "properties", v_map())  // voxgig_value* (map)
+, NULL, &err);
 ```
 
 ## Features
 
-This SDK ships 8 optional features. Each is **inactive until you
-switch it on**, so an SDK you have not configured behaves exactly as if none of
-them existed — no retries, no cache, no logging, no measurable overhead.
+This SDK ships 9 optional features.
+Each is **inactive until you switch it on**, so an SDK you have not
+configured behaves exactly as if none of them existed, with no measurable overhead.
 
-Activate a feature by name in the client options, alongside the options shown
-above:
+Activate a feature by name in the `feature` client option:
 
 | Feature | What it does |
 |---|---|
-| [`debug`](#debug) | Request/response capture ring buffer for debugging |
-| [`idempotency`](#idempotency) | Idempotency keys for safe retries of mutating operations |
-| [`metrics`](#metrics) | Statistics capture: per-operation counters and latency |
-| [`paging`](#paging) | Pagination signals for list operations |
-| [`ratelimit`](#ratelimit) | Client-side rate limiting via a token bucket |
-| [`retry`](#retry) | Automatic retry of transient failures with exponential backoff |
-| [`test`](#test) | In-memory mock transport for testing without a live server |
-| [`timeout`](#timeout) | Per-request timeout with transport abort |
+| [`debug`](#debug) | Debug capture |
+| [`idempotency`](#idempotency) | Idempotency |
+| [`metrics`](#metrics) | Metrics |
+| [`paging`](#paging) | Paging |
+| [`ratelimit`](#ratelimit) | Rate limiting |
+| [`retry`](#retry) | Retry |
+| [`station`](#station) | Station control surface binding for outbound integrations |
+| [`test`](#test) | Test transport |
+| [`timeout`](#timeout) | Timeout |
 
-> **Order matters for `ratelimit`, `retry`, `timeout`.** These wrap the
+> **Order matters for `ratelimit`, `retry`, `station`, `timeout`.** These wrap the
 > transport, so each one wraps whatever is already installed: the order you
 > activate them in IS the nesting order. Activating them as an ordered list
 > rather than a map is what fixes that order.
 
 ### debug
 
-Request/response capture ring buffer for debugging.
+Debug capture.
 
 | Option | Default |
 |---|---|
@@ -426,11 +582,16 @@ Request/response capture ring buffer for debugging.
 | `max` | `100` |
 | `redact` | `['authorization', 'cookie', 'set-cookie', 'api-key', 'apikey', 'x-api-key', 'idempotency-key']` |
 
+| Option | Type |
+|---|---|
+| `now` | function |
+| `onEntry` | function |
+
 Set `feature.debug.active` to enable it, then override any of the options above.
 
 ### idempotency
 
-Idempotency keys for safe retries of mutating operations.
+Idempotency.
 
 | Option | Default |
 |---|---|
@@ -439,21 +600,30 @@ Idempotency keys for safe retries of mutating operations.
 | `methods` | `['POST', 'PUT', 'PATCH', 'DELETE']` |
 | `ops` | `['create', 'update', 'remove']` |
 
+| Option | Type |
+|---|---|
+| `keygen` | function |
+
 Set `feature.idempotency.active` to enable it, then override any of the options above.
 
 ### metrics
 
-Statistics capture: per-operation counters and latency.
+Metrics.
 
 | Option | Default |
 |---|---|
 | `active` | `false` |
 
+| Option | Type |
+|---|---|
+| `now` | function |
+| `sink` | function |
+
 Set `feature.metrics.active` to enable it, then override any of the options above.
 
 ### paging
 
-Pagination signals for list operations.
+Paging.
 
 | Option | Default |
 |---|---|
@@ -462,20 +632,31 @@ Pagination signals for list operations.
 | `cursorParam` | `'cursor'` |
 | `firstVar` | `'first'` |
 | `limitParam` | `'limit'` |
+| `next` | `'auto'` |
 | `pageParam` | `'page'` |
 | `startPage` | `1` |
+
+| Option | Type |
+|---|---|
+| `limit` | number |
+| `ops` | list |
 
 Set `feature.paging.active` to enable it, then override any of the options above.
 
 ### ratelimit
 
-Client-side rate limiting via a token bucket.
+Rate limiting.
 
 | Option | Default |
 |---|---|
 | `active` | `false` |
-| `burst` | `5` |
 | `rate` | `5` |
+
+| Option | Type |
+|---|---|
+| `burst` | number |
+| `now` | function |
+| `sleep` | function |
 
 Set `feature.ratelimit.active` to enable it, then override any of the options above.
 
@@ -485,7 +666,7 @@ activated earlier.
 
 ### retry
 
-Automatic retry of transient failures with exponential backoff.
+Retry.
 
 | Option | Default |
 |---|---|
@@ -496,30 +677,73 @@ Automatic retry of transient failures with exponential backoff.
 | `retries` | `2` |
 | `statuses` | `[408, 425, 429, 500, 502, 503, 504]` |
 
+| Option | Type |
+|---|---|
+| `jitter` | boolean |
+| `sleep` | function |
+
 Set `feature.retry.active` to enable it, then override any of the options above.
 
 `retry` wraps the transport, so its position among the other
 transport features decides what it sees. A feature activated later wraps one
 activated earlier.
 
-### test
+### station
 
-In-memory mock transport for testing without a live server.
+Station control surface binding for outbound integrations.
 
 | Option | Default |
 |---|---|
 | `active` | `false` |
+| `capture` | `'meta'` |
+| `fromEnv` | `true` |
+| `instance` | `''` |
+| `profile` | `''` |
+| `register` | `true` |
+| `secret` | `''` |
+| `url` | `''` |
+
+| Option | Type |
+|---|---|
+| `as` | string |
+| `calleropts` | map |
+| `station` | any |
+
+Set `feature.station.active` to enable it, then override any of the options above.
+
+`station` wraps the transport, so its position among the other
+transport features decides what it sees. A feature activated later wraps one
+activated earlier.
+
+### test
+
+Test transport.
+
+| Option | Default |
+|---|---|
+| `active` | `false` |
+
+| Option | Type |
+|---|---|
+| `entity` | map |
+| `net` | map |
 
 Set `feature.test.active` to enable it, then override any of the options above.
 
 ### timeout
 
-Per-request timeout with transport abort.
+Timeout.
 
 | Option | Default |
 |---|---|
 | `active` | `false` |
 | `ms` | `30000` |
+
+| Option | Type |
+|---|---|
+| `clearTimer` | function |
+| `now` | function |
+| `setTimer` | function |
 
 Set `feature.timeout.active` to enable it, then override any of the options above.
 
@@ -543,16 +767,12 @@ feature hook before executing:
 PrePoint → PreSpec → PreRequest → PreResponse → PreResult → PreDone
 ```
 
-- **PrePoint**: Resolves which API endpoint to call based on the
-  operation name and entity configuration.
-- **PreSpec**: Builds the HTTP spec — URL, method, headers, body —
-  from the resolved point and the caller's parameters.
-- **PreRequest**: Sends the HTTP request. Features can intercept here
-  to replace the transport (as TestFeature does with mocks).
+- **PrePoint**: Resolves which API endpoint to call based on the operation name and entity configuration.
+- **PreSpec**: Builds the HTTP spec — URL, method, headers, body — from the resolved point and the caller's parameters.
+- **PreRequest**: Sends the HTTP request. Features can intercept here to replace the transport.
 - **PreResponse**: Parses the raw HTTP response.
 - **PreResult**: Extracts the business data from the parsed response.
-- **PreDone**: Final stage before returning to the caller. Entity
-  state (match, data) is updated here.
+- **PreDone**: Final stage before returning to the caller. Entity state (match, data) is updated here.
 
 If any stage errors, the pipeline short-circuits and the error surfaces
 to the caller — see [Error handling](#error-handling) for how that looks
@@ -560,20 +780,21 @@ in this language.
 
 ### Features and hooks
 
-Features are the extension mechanism. A feature is an object with a
-`hooks` map. Each hook key is a pipeline stage name, and the value is
-a function that receives the context.
+Features are the extension mechanism. A feature is a struct whose first
+member is a `Feature` holding its vtable. The vtable's `hook` function
+receives each pipeline stage's name and the context.
 
 The SDK ships with built-in features:
 
-- **DebugFeature**: Request/response capture ring buffer for debugging
-- **IdempotencyFeature**: Idempotency keys for safe retries of mutating operations
-- **MetricsFeature**: Statistics capture: per-operation counters and latency
-- **PagingFeature**: Pagination signals for list operations
-- **RatelimitFeature**: Client-side rate limiting via a token bucket
-- **RetryFeature**: Automatic retry of transient failures with exponential backoff
-- **TestFeature**: In-memory mock transport for testing without a live server
-- **TimeoutFeature**: Per-request timeout with transport abort
+- **DebugFeature**: Debug capture
+- **IdempotencyFeature**: Idempotency
+- **MetricsFeature**: Metrics
+- **PagingFeature**: Paging
+- **RatelimitFeature**: Rate limiting
+- **RetryFeature**: Retry
+- **StationFeature**: Station control surface binding for outbound integrations
+- **TestFeature**: Test transport
+- **TimeoutFeature**: Timeout
 
 Features are initialized in order. Hooks fire in the order features
 were added, so later features can override earlier ones.
@@ -584,7 +805,9 @@ The C SDK uses a single dynamic `voxgig_value*` type throughout rather than
 a typed struct per entity. `voxgig_value` is the vendored voxgig struct
 port (a JSON-shaped tagged union: string, number, bool, list, map, null,
 undef). This mirrors the dynamic nature of the API and keeps the SDK
-flexible — no code generation is needed when the API schema changes.
+flexible: code that works with `voxgig_value` needs no regeneration when
+the API schema changes. The typed models in `entity/types.h` follow the
+schema only when the SDK is regenerated.
 
 Build request maps with the `cmap` / `clist` / `v_str` / `v_num` /
 `v_bool` helper builders, and read fields back with `getp` (or the typed
@@ -608,7 +831,7 @@ Always initialise `PNError* err = NULL;` and branch on it after each call.
 c/
 ├── core/          -- Pipeline types, config, client (client.c), api.h + sdk.h
 ├── entity/        -- Per-entity implementations (one .c each)
-├── feature/       -- Built-in features (base, test, log, ...)
+├── feature/       -- Feature implementations
 ├── utility/       -- Utilities + the vendored voxgig struct port (utility/struct)
 ├── tests/         -- Test binaries (each a standalone main())
 └── Makefile       -- Builds libsdk.a and runs every tests/*.c
@@ -621,29 +844,30 @@ accessor. Include it and link against `libsdk.a`.
 ### Entity state
 
 Entity instances are stateful. After a successful `load`, the entity
-stores the returned data and match criteria internally. Subsequent
-calls on the same instance can rely on this state.
+stores the returned data and match criteria internally.
 
-```ts
-const database = client.Database()
-await database.load({ id: "example_id" })
+```c
+Entity* database = notion_database(client, NULL);
+PNError* err = NULL;
+database->vt->load(database, cmap(1, "id", v_str("example_id")), NULL, &err);
 
-// database.data() now returns the database data from the last `load`
-// database.match() returns { id: "example_id" }
+// database->vt->data(database, NULL) now returns the database data from the last load
+// database->vt->matchv(database, NULL) returns the last match criteria
 ```
 
-Call `make()` to create a fresh instance with the same configuration
+Call `vt->make` to create a fresh instance with the same configuration
 but no stored state.
 
 ### Direct vs entity access
 
 The entity interface handles URL construction, parameter placement,
-and response parsing automatically. Use it for standard CRUD operations.
+and response parsing automatically. Use it for the operations each
+entity declares.
 
-The `direct` method gives full control over the HTTP request. Use it
-for non-standard endpoints, bulk operations, or any path not modelled
-as an entity. The `prepare` method is useful for debugging — it
-shows exactly what `direct` would send.
+`sdk_direct()` gives full control over the HTTP request. Use it for
+non-standard endpoints, bulk operations, or any path not modelled as
+an entity. `sdk_prepare()` builds the request without sending it — useful
+for debugging or custom transport.
 
 
 ## Full Reference

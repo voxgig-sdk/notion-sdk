@@ -1,16 +1,11 @@
-// VENDORED: @voxgig/omni sdk-20260908-1556-0 (go/util.go)
-// Source: https://github.com/voxgig/omni @ 274708cc2d12b21707d975543953f845f8444be0  [tag: sdk-20260911-2013-0]
+// VENDORED: @voxgig/omni sdk-20261125-1959-0 (go/util.go)
+// Source: https://github.com/voxgig/omni @ ef55ad0fa48470146a81a1d652c859b03ebab6fc  [tag: sdk-20261125-1959-0]
 // License: MIT (c) voxgig - see repository LICENSE. Do not edit: resync from upstream.
-// Omni internal JSON utilities.
-//
-// This file is deliberately self-contained: the omni runner must be able to
-// test *any* library, including libraries that provide these same
-// operations, so it can never borrow them from the system under test.
-// Standard library only, by design.
-
 package omni
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -54,12 +49,16 @@ func IsNode(val any) bool {
 	return IsMap(val) || IsList(val)
 }
 
-// ToNum converts any Go numeric value to a float64. Booleans are not
-// numbers.
+// ToNum converts any Go numeric value, or a json.Number, to a float64.
+// Booleans are not numbers.
 func ToNum(val any) (float64, bool) {
 	switch num := val.(type) {
 	case float64:
 		return num, true
+	case json.Number:
+		parsed, err := num.Float64()
+		// Out of range is +-Inf, as JSON.parse reads it, not "not a number".
+		return parsed, nil == err || errors.Is(err, strconv.ErrRange)
 	case float32:
 		return float64(num), true
 	case int:
@@ -139,7 +138,8 @@ func GetPath(val any, path []any) any {
 
 func partindex(part any) (int, bool) {
 	if num, is := ToNum(part); is {
-		return int(num), true
+		// A fractional index names no element, as list[1.5] is undefined in JS.
+		return int(num), num == math.Trunc(num) && !math.IsInf(num, 0)
 	}
 	if text, is := part.(string); is {
 		index, err := strconv.Atoi(text)
@@ -249,7 +249,6 @@ func DeepEqual(a any, b any) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-// NumStr renders a number the same way in every port: 5.0 prints as 5.
 func NumStr(val float64) string {
 	if math.IsNaN(val) || math.IsInf(val, 0) {
 		return "null"
@@ -288,13 +287,6 @@ func Quote(val string) string {
 	return out.String()
 }
 
-// JsonStr is compact JSON text with map keys sorted, so that messages are
-// identical in every port regardless of local map ordering.
-//
-// GUARDED against cycles: this renders FAILURE MESSAGES, and an entry
-// carrying a live cyclic value recursed until the stack gave out. A cycle
-// renders as "[Circular]". The ancestor set tracks the CURRENT PATH only,
-// removed again on the way out, so a DAG still renders in full.
 func JsonStr(val any) string {
 	return jsonstrSeen(val, map[uintptr]bool{})
 }

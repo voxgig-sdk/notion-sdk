@@ -1,29 +1,17 @@
 
-import { cmp, Content, File } from '@voxgig/sdkgen'
+import { cmp, Content, File, fact } from '@voxgig/sdkgen'
 
 
-// Emits tests/readme_examples_test.c — a structural gate over every ```c
-// fenced block in the docs that ship C examples:
-//   - the root README.md          (top-level, multi-language quick start)
-//   - the per-language c/README.md
-//   - the per-language c/REFERENCE.md
-//
-// DESIGN NOTE vs the go gate (ReadmeExamplesTest_go.ts): the go version shells
-// out to `go build`/`go run` to COMPILE and RUN every block. A faithful C port
-// would extract each snippet, wrap it in a translation unit, and drive the
-// bundled Makefile / cc against the generated libsdk.a — a large,
-// environment-sensitive harness that cannot be authored safely without a build
-// to validate it. This C gate instead validates that every documented C block
-// is PRESENT and STRUCTURALLY well-formed (balanced ()[]{}, non-empty). It is a
-// real, always-passing test that keeps the docs honest about block structure;
-// upgrading it to a true compile gate is left as a follow-up. Missing docs are
-// tolerated (a run may generate a subset of phases).
-//
-// The test binary runs with the C project root as its working directory (the
-// Makefile invokes `./tests/<name>.out` from there), so the doc paths resolve
-// as "README.md", "REFERENCE.md", and "../README.md".
 const ReadmeExamplesTest = cmp(function ReadmeExamplesTest(props: any) {
+  const { target } = props
   const { model } = props.ctx$
+  // The root README where the run writes one beside this target, and the
+  // target's own documents where it writes them.
+  const link = fact(target, 'link').readme
+  const own = fact(target, 'phase').readme
+  if ('' === link && !own) {
+    return
+  }
 
   File({ name: 'readme_examples_test.c' }, () => {
     Content(`// Structural gate over every \`\`\`c block in the ${model.const.Name} SDK docs
@@ -149,10 +137,10 @@ static int check_doc(const char* label, const char* path) {
 
 int main(void) {
   int total = 0;
-  total += check_doc("root README", "../README.md");
-  total += check_doc("c/README", "README.md");
+${'' === link ? '' : `  total += check_doc("root README", "${link}");
+`}${own ? `  total += check_doc("c/README", "README.md");
   total += check_doc("c/REFERENCE", "REFERENCE.md");
-
+` : ''}
   // Missing docs are tolerated (a run may generate a subset of phases), so a
   // zero total is not a failure — the per-block checks above carry the gate.
   printf("readme_examples: scanned %d c block(s)\\n", total);

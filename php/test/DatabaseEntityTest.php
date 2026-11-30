@@ -11,11 +11,33 @@ use Voxgig\Struct\Struct as Vs;
 
 class DatabaseEntityTest extends TestCase
 {
+    // main.kit.test.live.strict is true (the default is true): a live
+    // request that fails, or a live test missing an input it needs,
+    // fails the test.
+    // An account with no record for a test to read skips it either way.
+    private const LIVE_STRICT = true;
+
     public function test_create_instance(): void
     {
         $testsdk = NotionSDK::test(null, null);
         $ent = $testsdk->Database(null);
         $this->assertNotNull($ent);
+    }
+
+    public function test_validate(): void
+    {
+        $cfg = NotionConfig::shared_config();
+        if (!isset($cfg["feature"]["validate"])) {
+            $this->markTestSkipped('feature not present in this SDK: validate');
+        }
+        $client = NotionSDK::test(null, ["feature" => ["validate" => ["active" => true]]]);
+        $err = null;
+        try {
+            $client->Database(null)->load(["id" => 1], null);
+        } catch (\Throwable $e) {
+            $err = $e;
+        }
+        $this->assertSame('validate_failed', $err->sdk_code ?? null);
     }
 
     public function test_basic_flow(): void
@@ -30,14 +52,18 @@ class DatabaseEntityTest extends TestCase
                 return;
             }
         }
-        // The basic flow consumes synthetic IDs from the fixture. In live mode
-        // without an *_ENTID env override, those IDs hit the live API and 4xx.
-        if (!empty($setup["synthetic_only"])) {
-            $this->markTestSkipped("live entity test uses synthetic IDs from fixture — set NOTION_TEST_DATABASE_ENTID JSON to run live");
-            return;
+        if (!empty($setup["live"]) && getenv('VOXGIG_GETONLY_GUARD') === "TRUE") {
+            fwrite(STDOUT, 'LIVE STEP {"id":"database.create.0","state":"excluded","attempted":false,"reason":"GET-only live run: needs POST /databases"}' . "\n");
+            fwrite(STDOUT, 'LIVE STEP {"id":"database.update.1","state":"excluded","attempted":false,"reason":"GET-only live run: needs PATCH /databases/{id}"}' . "\n");
+            fwrite(STDOUT, 'LIVE STEP {"id":"database.load.2","state":"excluded","attempted":false,"reason":"GET-only live run: reads a record only database.create.0 gives"}' . "\n");
+            $this->markTestSkipped('Live coverage incomplete: database.create.0 excluded (GET-only live run: needs POST /databases); database.update.1 excluded (GET-only live run: needs PATCH /databases/{id}); database.load.2 excluded (GET-only live run: reads a record only database.create.0 gives)');
         }
+
         $client = $setup["client"];
 
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
+        }
         // CREATE
         $database_ref01_ent = $client->Database(null);
         $database_ref01_data = Helpers::to_map(Vs::getprop(
@@ -48,6 +74,9 @@ class DatabaseEntityTest extends TestCase
         $this->assertNotNull($database_ref01_data);
         $this->assertNotNull($database_ref01_data["id"]);
 
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
+        }
         // UPDATE
         $database_ref01_data_up0_up = [
             "id" => $database_ref01_data["id"],
@@ -60,9 +89,12 @@ class DatabaseEntityTest extends TestCase
         $database_ref01_resdata_up0_result = $database_ref01_ent->update($database_ref01_data_up0_up, null);
         $database_ref01_resdata_up0 = Helpers::to_map(is_object($database_ref01_resdata_up0_result) && method_exists($database_ref01_resdata_up0_result, 'data_get') ? $database_ref01_resdata_up0_result->data_get() : $database_ref01_resdata_up0_result);
         $this->assertNotNull($database_ref01_resdata_up0);
-        $this->assertEquals($database_ref01_resdata_up0["id"], $database_ref01_data_up0_up["id"]);
+        $this->assertTrue(Runner::live_same_id($database_ref01_resdata_up0["id"] ?? null, $database_ref01_data_up0_up["id"]));
         $this->assertEquals($database_ref01_resdata_up0[$database_ref01_markdef_up0_name], $database_ref01_markdef_up0_value);
 
+        if (!empty($setup["live"])) {
+            Runner::live_pace();
+        }
         // LOAD
         $database_ref01_match_dt0 = [
             "id" => $database_ref01_data["id"],
@@ -70,7 +102,7 @@ class DatabaseEntityTest extends TestCase
         $database_ref01_data_dt0_loaded = $database_ref01_ent->load($database_ref01_match_dt0, null);
         $database_ref01_data_dt0_load_result = Helpers::to_map(is_object($database_ref01_data_dt0_loaded) && method_exists($database_ref01_data_dt0_loaded, 'data_get') ? $database_ref01_data_dt0_loaded->data_get() : $database_ref01_data_dt0_loaded);
         $this->assertNotNull($database_ref01_data_dt0_load_result);
-        $this->assertEquals($database_ref01_data_dt0_load_result["id"], $database_ref01_data["id"]);
+        $this->assertTrue(Runner::live_same_id($database_ref01_data_dt0_load_result["id"] ?? null, $database_ref01_data["id"]));
 
     }
 }
@@ -94,9 +126,8 @@ function database_basic_setup($extra)
         $idmap[$k] = strtoupper($k);
     }
 
-    // Detect ENTID env override before envOverride consumes it. When live
-    // mode is on without a real override, the basic test runs against synthetic
-    // IDs from the fixture and 4xx's. Surface this so the test can skip.
+    // Whether *_ENTID supplied the idmap, read before env_override consumes
+    // it: without it, the ids a live flow binds are the fixture's synthetic ones.
     $entid_env_raw = getenv("NOTION_TEST_DATABASE_ENTID");
     $idmap_overridden = $entid_env_raw !== false && str_starts_with(trim($entid_env_raw), "{");
 

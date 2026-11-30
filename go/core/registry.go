@@ -16,11 +16,13 @@ var NewRatelimitFeatureFunc func() Feature
 
 var NewRetryFeatureFunc func() Feature
 
+var NewStationFeatureFunc func() Feature
+
 var NewTestFeatureFunc func() Feature
 
 var NewTimeoutFeatureFunc func() Feature
 
-var NewDatabaseEntityFunc func(client *NotionSDK, entopts map[string]any) NotionEntity
+var NewDatabaseEntityFunc func(client *NotionSDK, entopts map[string]any) NotionEntityBase
 
-var NewPageEntityFunc func(client *NotionSDK, entopts map[string]any) NotionEntity
+var NewPageEntityFunc func(client *NotionSDK, entopts map[string]any) NotionEntityBase
 

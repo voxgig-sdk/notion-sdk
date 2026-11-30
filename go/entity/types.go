@@ -1,7 +1,7 @@
 // Typed models for the Notion SDK.
 //
-// GENERATED from the API model: main.kit.entity.<e>.fields[] and per-op
-// params (op.<name>.points[].args.params[]). Field/param types come from the
+// GENERATED from the API model: main.kit.entity.<e>.fields{} and per-op
+// params (op.<name>.points[].g.params[]). Field/param types come from the
 // canonical type sentinels via @voxgig/sdkgen canonToType (source of truth:
 // @voxgig/apidef VALID_CANON). Do not edit by hand.
 package entity
@@ -23,29 +23,21 @@ type Database struct {
 	Title *[]any `json:"title,omitempty"`
 }
 
-// DatabaseLoadMatch is the typed request payload for Database.LoadTyped.
+// DatabaseLoadMatch is the typed request payload for DatabaseEntity.LoadTyped.
 type DatabaseLoadMatch struct {
 	Id string `json:"id"`
 }
 
-// DatabaseCreateData is the typed request payload for Database.CreateTyped.
+// DatabaseCreateData is the typed request payload for DatabaseEntity.CreateTyped.
 type DatabaseCreateData struct {
-	CreatedTime *string `json:"created_time,omitempty"`
-	Id *string `json:"id,omitempty"`
-	LastEditedTime *string `json:"last_edited_time,omitempty"`
-	Object *string `json:"object,omitempty"`
-	Parent *map[string]any `json:"parent,omitempty"`
-	Properties *map[string]any `json:"properties,omitempty"`
-	Title *[]any `json:"title,omitempty"`
+	Parent map[string]any `json:"parent"`
+	Properties map[string]any `json:"properties"`
+	Title []any `json:"title"`
 }
 
-// DatabaseUpdateData is the typed request payload for Database.UpdateTyped.
+// DatabaseUpdateData is the typed request payload for DatabaseEntity.UpdateTyped.
 type DatabaseUpdateData struct {
 	Id string `json:"id"`
-	CreatedTime *string `json:"created_time,omitempty"`
-	LastEditedTime *string `json:"last_edited_time,omitempty"`
-	Object *string `json:"object,omitempty"`
-	Parent *map[string]any `json:"parent,omitempty"`
 	Properties *map[string]any `json:"properties,omitempty"`
 	Title *[]any `json:"title,omitempty"`
 }
@@ -61,30 +53,21 @@ type Page struct {
 	Properties *map[string]any `json:"properties,omitempty"`
 }
 
-// PageLoadMatch is the typed request payload for Page.LoadTyped.
+// PageLoadMatch is the typed request payload for PageEntity.LoadTyped.
 type PageLoadMatch struct {
 	Id string `json:"id"`
 }
 
-// PageCreateData is the typed request payload for Page.CreateTyped.
+// PageCreateData is the typed request payload for PageEntity.CreateTyped.
 type PageCreateData struct {
-	Archived *bool `json:"archived,omitempty"`
-	CreatedTime *string `json:"created_time,omitempty"`
-	Id *string `json:"id,omitempty"`
-	LastEditedTime *string `json:"last_edited_time,omitempty"`
-	Object *string `json:"object,omitempty"`
-	Parent *map[string]any `json:"parent,omitempty"`
-	Properties *map[string]any `json:"properties,omitempty"`
+	Parent map[string]any `json:"parent"`
+	Properties map[string]any `json:"properties"`
 }
 
-// PageUpdateData is the typed request payload for Page.UpdateTyped.
+// PageUpdateData is the typed request payload for PageEntity.UpdateTyped.
 type PageUpdateData struct {
 	Id string `json:"id"`
 	Archived *bool `json:"archived,omitempty"`
-	CreatedTime *string `json:"created_time,omitempty"`
-	LastEditedTime *string `json:"last_edited_time,omitempty"`
-	Object *string `json:"object,omitempty"`
-	Parent *map[string]any `json:"parent,omitempty"`
 	Properties *map[string]any `json:"properties,omitempty"`
 }
 
@@ -102,7 +85,7 @@ func asMap(v any) map[string]any {
 
 // entityData unwraps an entity to its data map.
 //
-// Operations resolve to the ENTITY, not the raw data (see AGENTS.md), and an
+// Operations resolve to the ENTITY, not the raw data, and an
 // entity's fields are UNEXPORTED — marshalling one directly yields `{}`, so
 // every typed accessor would silently hand back a zero-valued struct. The
 // typed boundary therefore takes the data hop first.

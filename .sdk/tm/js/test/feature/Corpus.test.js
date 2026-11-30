@@ -49,12 +49,27 @@ const FEATURES = Object.keys((() => {
 
 // A scripted transport built from a case's `res` list. Responses are consumed
 // in order and the last one repeats, so a case that does not care how many
-// attempts happen need only declare one.
-function scriptedFetcher(res) {
+// attempts happen need only declare one. Each URL it is sent is kept in `sent`,
+// and the time it was sent in `at`; a `cut` response is one whose body stops
+// before its end.
+function scriptedFetcher(res, sent = [], at = []) {
   let n = -1
-  return async function (_ctx, _url, _fetchdef) {
+  return async function (_ctx, url, fetchdef) {
     n++
+    sent.push(url)
+    at.push(Date.now())
     const spec = res[n < res.length ? n : res.length - 1] || {}
+
+    // A delay ends early when the signal aborts, as the platform's fetch does.
+    if (null != spec.delay) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, spec.delay)
+        fetchdef?.signal?.addEventListener?.('abort', () => {
+          clearTimeout(timer)
+          reject(fetchdef.signal.reason)
+        }, { once: true })
+      })
+    }
 
     if (true === spec.throw) {
       throw new Error('scripted transport failure')
@@ -67,7 +82,10 @@ function scriptedFetcher(res) {
       status,
       statusText: status < 400 ? 'OK' : 'ERR',
       body: 'not-used',
-      json: async () => (undefined === spec.body ? {} : spec.body),
+      json: async () => {
+        if (true === spec.cut) { throw new TypeError('terminated') }
+        return undefined === spec.body ? {} : spec.body
+      },
       headers: {
         get(key) {
           const lower = String(key).toLowerCase()
@@ -83,7 +101,7 @@ function scriptedFetcher(res) {
 }
 
 
-function makeClient(kase) {
+function makeClient(kase, sent = [], at = []) {
   // `test: { active: true }` is the OPTION, not the `test` FEATURE.
   //
   // It says "this client is not live", which is what makes a REQUIRED
@@ -95,7 +113,7 @@ function makeClient(kase) {
   return new SDK({
     test: { active: true },
     feature: kase.feature,
-    utility: { fetcher: scriptedFetcher(kase.res || [{ status: 200, body: {} }]) },
+    utility: { fetcher: scriptedFetcher(kase.res || [{ status: 200, body: {} }], sent, at) },
   })
 }
 
@@ -156,6 +174,121 @@ async function usableOps(want) {
 }
 
 
+
+const READ_OPS = ['list', 'load']
+const WRITE_OPS = ['create', 'update', 'patch', 'remove']
+
+
+// A read and a write of one entity (#READ, #WRITE), each driven as usableOps
+// drives an op; #ITEM is a write of the same entity driven with ITEM_ARGS.
+async function usablePair() {
+  const found = {}
+  for (const cand of candidates(makeClient({}))) {
+    const role = READ_OPS.includes(cand.op) ? 'read' : WRITE_OPS.includes(cand.op) ? 'write' : ''
+    const seen = found[cand.entity] = found[cand.entity] || {}
+    if ('' === role || null != seen[role]) { continue }
+    try {
+      await makeClient({})[cand.accessor]()[cand.op]({}, {})
+    }
+    catch (e) { continue }
+    seen[role] = cand
+    if (null != seen.read && null != seen.write) {
+      return { read: seen.read, write: seen.write, item: await usableItem(cand.entity) }
+    }
+  }
+  return undefined
+}
+
+
+const ITEM_ARGS = { id: 'corpus-item' }
+
+async function usableItem(entity) {
+  for (const cand of candidates(makeClient({}))) {
+    if (entity !== cand.entity || !['update', 'patch', 'remove'].includes(cand.op)) { continue }
+    try {
+      await makeClient({})[cand.accessor]()[cand.op]({ ...ITEM_ARGS }, {})
+      return cand
+    }
+    catch (e) { continue }
+  }
+  return undefined
+}
+
+
+// A step may wait before its call, may add request headers for its call, may
+// cancel its call `cancel` ms after it starts, and may pass `args` as the
+// operation's first argument. A `stream` step reads the
+// operation through the entity's stream(), and `items` is how many it yields.
+async function runStep(client, ref, step, ctrl) {
+  if (null != step.wait) {
+    await new Promise((resolve) => setTimeout(resolve, step.wait))
+  }
+  let timer
+  if (null != step.cancel) {
+    const controller = new AbortController()
+    ctrl = { ...ctrl, signal: controller.signal }
+    timer = setTimeout(() => controller.abort(), step.cancel)
+  }
+  const options = client._rootctx.options
+  const prior = options.headers
+  if (null != step.headers) {
+    options.headers = { ...(prior || {}), ...step.headers }
+  }
+  try {
+    if (true === step.stream) {
+      let items = 0
+      for await (const _item of client[ref.accessor]().stream(ref.op, { ...(step.args || {}) }, { ctrl })) {
+        items++
+      }
+      if (null != step.items) {
+        deepStrictEqual(items, step.items, `${ref.key}: items streamed`)
+      }
+    }
+    else {
+      await client[ref.accessor]()[ref.op]({ ...(step.args || {}) }, ctrl)
+    }
+  }
+  finally {
+    options.headers = prior
+    clearTimeout(timer)
+  }
+}
+
+// A step with `together: N` makes N overlapping calls; each call's error, or
+// undefined, is returned. A call must settle `within` ms of its start.
+async function runCalls(client, ref, step, ctrl) {
+  const calls = Array.from({ length: null == step.together ? 1 : step.together },
+    async () => {
+      const started = Date.now()
+      const err = await runStep(client, ref, step, ctrl).then(() => undefined, (e) => e)
+      const took = Date.now() - started - (step.wait || 0)
+      ok(null == step.within || took <= step.within,
+        `${ref.key}: settled after ${took} ms, want within ${step.within} ms`)
+      return err
+    })
+  return Promise.all(calls)
+}
+
+
+// Each request a case expects, in order: its path, and its whole query. A
+// path is compared without its leading slash, which an SDK with no base omits.
+function checkSent(sent, expect, label) {
+  deepStrictEqual(sent.length, expect.length, `${label}: requests sent: ${sent.join(' | ')}`)
+  expect.forEach((want, i) => {
+    const url = new URL(sent[i], 'http://corpus.invalid')
+    if (null != want.path) {
+      deepStrictEqual(url.pathname.replace(/^\/+/, ''), want.path.replace(/^\/+/, ''),
+        `${label}: request ${i} path`)
+    }
+    if (null != want.query) {
+      const query = {}
+      url.searchParams.forEach((v, k) => { query[k] = v })
+      deepStrictEqual(query, want.query, `${label}: request ${i} query`)
+    }
+  })
+}
+
+
 // Replace #OP1/#OP2 throughout a case, keys included.
 function resolve(node, tokens) {
   if ('string' === typeof node) {
@@ -169,7 +302,9 @@ function resolve(node, tokens) {
   if (null != node && 'object' === typeof node) {
     const out = {}
     for (const k of Object.keys(node)) {
-      out[resolve(k, tokens)] = resolve(node[k], tokens)
+      Object.defineProperty(out, resolve(k, tokens), {
+        value: resolve(node[k], tokens), enumerable: true, writable: true, configurable: true,
+      })
     }
     return out
   }
@@ -177,11 +312,29 @@ function resolve(node, tokens) {
 }
 
 
+// No case may write onto the shared prototypes, as a `__proto__` key can.
+function shared() {
+  return [Object.prototype, Object]
+    .map((o) => Object.getOwnPropertyNames(o).sort().join(',')).join(' | ')
+}
+
+const PRISTINE = shared()
+
+
 // Which #OPn tokens a case uses. A case wanting more operations than this SDK
 // has is skipped rather than failed.
 function tokensUsed(kase) {
   const m = JSON.stringify(kase).match(/#OP(\d+)/g) || []
   return m.reduce((max, t) => Math.max(max, Number(t.slice(3))), 0)
+}
+
+
+// The first feature a case composes that this SDK does not generate. Such a
+// case is skipped rather than failed, as a section naming one is.
+function missingFeature(probe, kase) {
+  const named = Array.isArray(kase.feature) ? kase.feature.map((f) => f?.name) :
+    Object.keys(kase.feature || {})
+  return named.find((n) => 'string' === typeof n && !probe._rootctx.config.hasFeature(n))
 }
 
 
@@ -196,7 +349,23 @@ function subset(actual, expect, path) {
     }
     return
   }
+  if (Array.isArray(expect)) {
+    ok(Array.isArray(actual) && actual.length === expect.length,
+      `${path}: want ${expect.length} item(s), got ${JSON.stringify(actual)}`)
+    expect.forEach((e, i) => subset(actual[i], e, `${path}[${i}]`))
+    return
+  }
   deepStrictEqual(actual, expect, path)
+}
+
+
+// The most requests the transport saw in any window of `ms`.
+function busiest(sent, ms) {
+  let most = 0
+  for (let i = 0; i < sent.length; i++) {
+    most = Math.max(most, sent.filter((t) => sent[i] <= t && t < sent[i] + ms).length)
+  }
+  return most
 }
 
 
@@ -205,6 +374,7 @@ describe('FeatureCorpus', () => {
   let corpus
   let ops = []
   let byKey = {}
+  let pair
 
 
   before(async () => {
@@ -212,6 +382,10 @@ describe('FeatureCorpus', () => {
     ops = await usableOps(2)
     byKey = {}
     for (const o of ops) { byKey[o.key] = o }
+    pair = await usablePair()
+    for (const o of pair ? [pair.read, pair.write, pair.item] : []) {
+      if (null != o) { byKey[o.key] = o }
+    }
   })
 
 
@@ -235,12 +409,13 @@ describe('FeatureCorpus', () => {
   })
 
 
-  // At least one operation, or every case below would skip and the whole
-  // suite would report green having run nothing.
-  test('this SDK has an operation the corpus can drive', () => {
-    ok(0 < ops.length,
-      'no declared operation completed against a plain 200 — the corpus ' +
-      'cannot exercise a feature without one')
+  // With every operation needing an argument there is nothing to drive:
+  // skip and say so, as the clean test does, rather than fail.
+  test('this SDK has an operation the corpus can drive', (t) => {
+    if (0 === ops.length) {
+      return t.skip('no declared operation completes against a plain 200 with no arguments (each needs a path parameter or a body); nothing for the corpus to drive')
+    }
+    ok(0 < ops.length)
   })
 
 
@@ -254,6 +429,10 @@ describe('FeatureCorpus', () => {
 
       const probe = makeClient({})
       if (!probe._rootctx.config.hasFeature(name)) {
+        // The one line every runner prints for a section that names a
+        // feature this SDK does not generate, so an inert section is
+        // visible in the output rather than inferred from a green tick.
+        t.diagnostic(`feature.${name}: inert (this SDK does not generate the feature)`)
         return t.skip(`this SDK was generated without the ${name} feature`)
       }
 
@@ -263,6 +442,7 @@ describe('FeatureCorpus', () => {
         `or an emptied fixture must fail loudly, not pass silently`)
 
       let ran = 0
+      const failed = []
       for (const raw of cases) {
         const need = tokensUsed(raw)
         if (ops.length < need) {
@@ -270,33 +450,81 @@ describe('FeatureCorpus', () => {
           continue
         }
 
-        const tokens = {}
-        for (let i = 0; i < need; i++) { tokens['#OP' + (i + 1)] = ops[i].key }
-
-        const kase = resolve(raw, tokens)
-        const client = makeClient(kase)
-
-        for (const step of (kase.op || [])) {
-          const ref = byKey[step.op]
-          ok(null != ref, `${kase.name}: no operation ${step.op}`)
-          try {
-            await client[ref.accessor]()[ref.op]({}, step.ctrl || {})
-            ok(null == step.err,
-              `${kase.name}: ${step.op} was expected to fail, and did not`)
-          }
-          catch (err) {
-            if (null == step.err) { throw err }
-            if ('string' === typeof step.err) {
-              deepStrictEqual(err.code, step.err, `${kase.name}: wrong error code`)
-            }
-          }
+        const paired = /#(READ|WRITE|ITEM|OTHER)\b/.test(JSON.stringify(raw))
+        if (paired && null == pair) {
+          t.diagnostic(`skip "${raw.name}": needs a read and a write of one entity, this SDK offers none`)
+          continue
+        }
+        const other = null == pair ? undefined :
+          ops.find((o) => o.entity !== pair.read.entity)
+        const lacking = [['#ITEM', pair?.item], ['#OTHER', other]]
+          .find(([tok, op]) => null == op && new RegExp(tok + '\\b').test(JSON.stringify(raw)))
+        if (null != lacking) {
+          t.diagnostic(`skip "${raw.name}": needs ${lacking[0]}, which this SDK cannot drive`)
+          continue
         }
 
-        subset(client[`_${name}`], kase.out, `${kase.name}: _${name}`)
+        const missing = missingFeature(probe, raw)
+        if (null != missing) {
+          t.diagnostic(`skip "${raw.name}": needs the ${missing} feature, ` +
+            'which this SDK does not generate')
+          continue
+        }
+
+        const tokens = {}
+        for (let i = 0; i < need; i++) { tokens['#OP' + (i + 1)] = ops[i].key }
+        if (paired && null != pair) {
+          tokens['#READ'] = pair.read.key
+          tokens['#WRITE'] = pair.write.key
+          if (null != pair.item) { tokens['#ITEM'] = pair.item.key }
+          if (null != other) { tokens['#OTHER'] = other.key }
+        }
+
+        const kase = resolve(raw, tokens)
         ran++
+
+        // Every failing case is reported, not only the first.
+        try {
+          const sent = []
+          const at = []
+          const client = makeClient(kase, sent, at)
+
+          // A case-level ctrl is one control object every step shares.
+          for (const step of (kase.op || [])) {
+            const ref = byKey[step.op]
+            ok(null != ref, `${kase.name}: no operation ${step.op}`)
+            for (const err of await runCalls(client, ref, step, step.ctrl || kase.ctrl || {})) {
+              if (null == step.err) {
+                ok(undefined === err,
+                  `${kase.name}: ${step.op} failed unexpectedly: ${err?.message}`)
+                continue
+              }
+              ok(undefined !== err, `${kase.name}: ${step.op} was expected to fail, and did not`)
+              if ('string' === typeof step.err) {
+                deepStrictEqual(err.code, step.err, `${kase.name}: wrong error code`)
+              }
+            }
+          }
+
+          if (null != kase.pace) {
+            const most = busiest(at, kase.pace.ms)
+            ok(most <= kase.pace.max, `${kase.name}: ${most} requests within ${kase.pace.ms} ms, ` +
+              `want at most ${kase.pace.max}`)
+          }
+
+          if (null != kase.sent) {
+            checkSent(sent, kase.sent, kase.name)
+          }
+          subset(client[`_${name}`], kase.out, `${kase.name}: _${name}`)
+          deepStrictEqual(shared(), PRISTINE,
+            `${kase.name}: the case wrote onto Object or Object.prototype`)
+        }
+        catch (err) {
+          const msg = String(err?.message ?? err)
+          failed.push(msg.startsWith(kase.name) ? msg : kase.name + ': ' + msg)
+        }
       }
 
-      ok(0 < ran, `every feature.${name} case was skipped`)
       // Say how many ran. A partial run is legitimate (an SDK with one
       // operation skips the cases needing two) but it should be visible
       // rather than inferred from a green tick - and it is the one line
@@ -304,6 +532,8 @@ describe('FeatureCorpus', () => {
       // language's runner.
       t.diagnostic(`feature.${name}: ran ${ran} of ${cases.length} ` +
         `case(s) against ${ops.length} operation(s)`)
+      ok(0 < ran, `every feature.${name} case was skipped`)
+      deepStrictEqual(failed, [], `feature.${name}: ${failed.length} case(s) failed`)
     })
   }
 })

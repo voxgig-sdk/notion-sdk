@@ -10,6 +10,12 @@ import (
 	"github.com/voxgig-sdk/notion-sdk/go/core"
 )
 
+// main.kit.test.live.strict is true (the default is true): a live
+// request that fails, or a live test missing an input it needs,
+// fails the test.
+// An account with no record for a test to read skips it either way.
+const pageDirectLiveStrict = true
+
 func TestPageDirect(t *testing.T) {
 	t.Run("direct-load-page", func(t *testing.T) {
 		setup := pageDirectSetup(map[string]any{"id": "direct01"})
@@ -24,19 +30,28 @@ func TestPageDirect(t *testing.T) {
 			t.Skip(_reason)
 			return
 		}
+		if setup.live && os.Getenv("VOXGIG_GETONLY_GUARD") == "TRUE" && setup.idmap["page01"] == nil {
+			t.Log("LIVE STEP {\"id\":\"direct-load-page\",\"state\":\"excluded\",\"attempted\":false,\"reason\":\"GET-only live run: needs page01, which only POST /pages gives\"}")
+			t.Skip("Live coverage incomplete: direct-load-page excluded (GET-only live run: needs page01, which only POST /pages gives)")
+			return
+		}
 		if setup.live {
-			for _, _liveKey := range []string{"id01"} {
+			for _, _liveKey := range []string{"page01"} {
 				if v := setup.idmap[_liveKey]; v == nil {
-					t.Skipf("live test needs %s via *_ENTID env var (synthetic IDs only)", _liveKey)
+					liveMiss(t, pageDirectLiveStrict, "Live test blocked: needs %s via NOTION_TEST_PAGE_ENTID", _liveKey)
 					return
 				}
 			}
+		}
+		if setup.live {
+			livePace()
 		}
 		client := setup.client
 
 		params := map[string]any{}
 		query := map[string]any{}
 		if setup.live {
+			params["id"] = setup.idmap["page01"]
 		} else {
 			params["id"] = "direct01"
 		}
@@ -48,19 +63,14 @@ func TestPageDirect(t *testing.T) {
 			"query":  query,
 		})
 		if setup.live {
-			// Live mode is lenient: synthetic IDs frequently 4xx. Skip
-			// rather than fail when the load endpoint isn't reachable with
-			// the IDs we can construct from setup.idmap — unless the model
-			// sets main.kit.test.live.strict.
 			if err != nil {
-				t.Fatalf("load call failed (likely synthetic IDs against live API): %v", err)
+				liveMiss(t, pageDirectLiveStrict, "Live load failed: %v", err)
 			}
-			if result["ok"] != true {
-				t.Fatalf("load call not ok (likely synthetic IDs against live API): %v", result)
+			if status := core.ToInt(result["status"]); result["ok"] != true || status < 200 || status >= 300 {
+				liveMiss(t, pageDirectLiveStrict, "Live load failed: %s", liveDescribe(result))
 			}
-			status := core.ToInt(result["status"])
-			if status < 200 || status >= 300 {
-				t.Fatalf("expected 2xx status, got %v", result["status"])
+			if result["data"] == nil {
+				liveMiss(t, pageDirectLiveStrict, "Live load returned no data: %s", liveDescribe(result))
 			}
 		} else {
 			if err != nil {
@@ -135,7 +145,7 @@ func pageDirectSetup(mockres any) *pageDirectSetupResult {
 		} {
 			mergedOpts[k] = v
 		}
-		client := sdk.NewNotionSDK(mergedOpts)
+		client := newClient(mergedOpts)
 
 		idmap := map[string]any{}
 		if entidRaw, ok := env["NOTION_TEST_PAGE_ENTID"]; ok {
@@ -164,7 +174,7 @@ func pageDirectSetup(mockres any) *pageDirectSetupResult {
 		}, nil
 	}
 
-	client := sdk.NewNotionSDK(map[string]any{
+	client := newClient(map[string]any{
 		"base": "http://localhost:8080",
 		"system": map[string]any{
 			"fetch": (func(string, map[string]any) (map[string]any, error))(mockFetch),

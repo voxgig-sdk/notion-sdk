@@ -315,12 +315,6 @@ describe('struct', async () => {
   })
 
 
-  // The struct.nullsem section: does a PRESENT key holding a JSON null
-  // read as "no value"? Opt-in per target (create-sdkgen ships it; an
-  // older project corpus may predate it - the skip below says so OUT
-  // LOUD rather than passing vacuously). All lanes run {null: false}:
-  // without the flag the runner rewrites every null to '__NULL__' and
-  // the section asserts nothing about null at all.
   test('nullsem', async (t) => {
     const nullsem = spec.nullsem
     if (null == nullsem) {
@@ -762,36 +756,41 @@ describe('struct', async () => {
   // validate tests
   // ===============
 
-  test('validate-basic', async () => {
-    await runsetflags(spec.validate.basic, { null: false },
-      (vin: any) => struct.validate(vin.data, vin.spec))
-  })
+  // Each validate group, and its null flag. `validate-every-group` fails on
+  // a group the corpus holds and this table leaves out.
+  const VALIDATE_GROUPS: [string, boolean][] = [
+    ['basic', false],
+    ['child', true],
+    ['nof', false],
+    ['exact', true],
+    ['invalid', false],
+    ['special', true],
+    ['directive', false],
+    ['all', false],
+    ['len', false],
+    ['range', false],
+    ['rest', false],
+    ['like', false],
+    ['unknown', false],
+  ]
+
+  for (const [name, nullflag] of VALIDATE_GROUPS) {
+    test('validate-' + name, async () => {
+      await runsetflags(spec.validate[name], { null: nullflag },
+        (vin: any) => struct.validate(vin.data, vin.spec, vin.inj))
+    })
+  }
 
 
-  test('validate-child', async () => {
-    await runset(spec.validate.child, (vin: any) => struct.validate(vin.data, vin.spec))
-  })
-
-
-  test('validate-one', async () => {
-    await runset(spec.validate.one, (vin: any) => struct.validate(vin.data, vin.spec))
-  })
-
-
-  test('validate-exact', async () => {
-    await runset(spec.validate.exact, (vin: any) => struct.validate(vin.data, vin.spec))
-  })
-
-
-  test('validate-invalid', async () => {
-    await runsetflags(spec.validate.invalid, { null: false },
-      (vin: any) => struct.validate(vin.data, vin.spec))
-  })
-
-
-  test('validate-special', async () => {
-    await runset(spec.validate.special, (vin: any) =>
-      struct.validate(vin.data, vin.spec, vin.inj))
+  test('validate-every-group', () => {
+    const groups = Object.keys(spec.validate).filter((name) => {
+      const group = spec.validate[name]
+      return null != group && 'object' === typeof group && !Array.isArray(group)
+    })
+    assert(0 < groups.length, 'the corpus holds no validate group')
+    const run = VALIDATE_GROUPS.map(([name]) => name)
+    deepEqual(groups.filter((name) => !run.includes(name)), [],
+      'the corpus holds validate groups this runner does not run')
   })
 
 
@@ -822,7 +821,6 @@ describe('struct', async () => {
     const extra = {
       $INTEGER: (inj: any) => {
         const { key } = inj
-        // let out = getprop(current, key)
         let out = struct.getprop(inj.dparent, key)
 
         let t = typeof out

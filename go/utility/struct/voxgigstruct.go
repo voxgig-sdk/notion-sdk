@@ -1,56 +1,7 @@
-// VENDORED: @voxgig/struct 0.1.0 (go/voxgigstruct.go)
-// Source: https://github.com/voxgig/struct @ abd93227e3295151f8dcd18597c3f3f2577af8b7  [tag: sdk-20260911-2013-0]
+// VENDORED: @voxgig/struct 0.2.0 (go/voxgigstruct.go)
+// Source: https://github.com/voxgig/struct @ 358af9d51c90b589a295a70b2165dbe4629eaf8e  [tag: sdk-20261125-1959-0]
 // License: MIT (c) voxgig - see repository LICENSE. Do not edit: resync from upstream.
 /* Copyright (c) 2025 Voxgig Ltd. MIT LICENSE. */
-
-/* Voxgig Struct
- * =============
- *
- * Utility functions to manipulate in-memory JSON-like data
- * structures. These structures assumed to be composed of nested
- * "nodes", where a node is a list or map, and has named or indexed
- * fields.  The general design principle is "by-example". Transform
- * specifications mirror the desired output.  This implementation is
- * designed for porting to multiple language, and to be tolerant of
- * undefined values.
- *
- * Main utilities
- * - getpath: get the value at a key path deep inside an object.
- * - merge: merge multiple nodes, overriding values in earlier nodes.
- * - walk: walk a node tree, applying a function at each node and leaf.
- * - inject: inject values from a data store into a new data structure.
- * - transform: transform a data structure to an example structure.
- * - validate: valiate a data structure against a shape specification.
- *
- * Minor utilities
- * - isnode, islist, ismap, iskey, isfunc: identify value kinds.
- * - isempty: undefined values, or empty nodes.
- * - keysof: sorted list of node keys (ascending).
- * - haskey: true if key value is defined.
- * - clone: create a copy of a JSON-like data structure.
- * - items: list entries of a map or list as [key, value] pairs.
- * - getprop: safely get a property value by key.
- * - setprop: safely set a property value by key.
- * - stringify: human-friendly string version of a value.
- * - escre: escape a regular expresion string.
- * - escurl: escape a url.
- * - joinurl: join parts of a url, merging forward slashes.
- *
- * This set of functions and supporting utilities is designed to work
- * uniformly across many languages, meaning that some code that may be
- * functionally redundant in specific languages is still retained to
- * keep the code human comparable.
- *
- * NOTE: In this code JSON nulls are in general *not* considered the
- * same as the undefined value in the given language. However most
- * JSON parsers do use the undefined value to represent JSON
- * null. This is ambiguous as JSON null is a separate value, not an
- * undefined value. You should convert such values to a special value
- * to represent JSON null, if this ambiguity creates issues
- * (thankfully in most APIs, JSON nulls are not used). For example,
- * the unit tests use the string "__NULL__" where necessary.
- *
- */
 
 package voxgigstruct
 
@@ -62,10 +13,12 @@ import (
 	"math/bits"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const Version = "0.1.0"
@@ -133,13 +86,11 @@ const (
 	T_function = 1 << 24
 	T_symbol   = 1 << 23
 	T_null     = 1 << 22
-	// 7 bits reserved
 	T_list     = 1 << 14
 	T_map      = 1 << 13
 	T_instance = 1 << 12
-	// 4 bits reserved
-	T_scalar = 1 << 7
-	T_node   = 1 << 6
+	T_scalar   = 1 << 7
+	T_node     = 1 << 6
 )
 
 // TYPENAME maps bit position (via leading zeros count) to type name string.
@@ -170,25 +121,17 @@ type _sentinel struct{ name string }
 var SKIP = &_sentinel{"SKIP"}
 var DELETE = &_sentinel{"DELETE"}
 
-// NOVAL is Go's no-value: the third state canonical spells `undefined`.
-//
-// Go's value domain has nil and it has real values, and nothing between,
-// so `Typify(nil)` is T_scalar|T_null and T_noval was unreachable - this
-// port could not express `typify()` as distinct from `typify(null)`, which
-// the corpus pins as two different results (1073741824 vs 4194432). Every
-// other port models the distinction, natively or with a sentinel of its
-// own; NOVAL is Go's.
-//
-// It is recognised AHEAD of the reflect dispatch, in Typify, IsEmpty and
-// Clone. That ordering is the whole trick: a Go sentinel is a struct
-// pointer, so reflect would otherwise class it as a node.
 var NOVAL = &_sentinel{"NOVAL"}
 
-// Regex matching integer keys (including negative).
-var reIntegerKey = regexp.MustCompile(`^[-0-9]+$`)
+// A list key as String(n) prints an integer: "01", "+1" and "-0" are not.
+var reIntegerKey = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
 
 // Meta path syntax regex: matches patterns like "q0$=x1" or "q0$~x1"
 var reMetaPath = regexp.MustCompile(`^([^$]+)\$([=~])(.+)$`)
+
+var reInjectionFull = regexp.MustCompile("^`(\\$[A-Z]+|[^`]*)[0-9]*`$")
+var reTransformName = regexp.MustCompile("`\\$([A-Z]+)`")
+var reCheckerName = regexp.MustCompile(`^\$[A-Z]+$`)
 
 // The standard undefined value for this language.
 // NOTE: `nil` must be used directly.
@@ -226,6 +169,7 @@ type Injection struct {
 	Modify  Modify           // Modify injection output.
 	Prior   *Injection       // Parent (aka prior) injection.
 	Extra   any              // Extra data.
+	Named   bool             // Current map node names keys of its own (not $ commands).
 }
 
 // Apply a custom modification to injections.
@@ -284,7 +228,10 @@ func (inj *Injection) setval(val any, ancestor ...int) any {
 	}
 
 	if anc < 2 {
-		if val == nil {
+		// A list keeps the removed slot as a hole until Inject's loop ends.
+		if val == nil && IsList(inj.Parent) {
+			SetProp(inj.Parent, inj.Key, SKIP)
+		} else if val == nil {
 			inj.Parent = DelProp(inj.Parent, inj.Key)
 		} else {
 			SetProp(inj.Parent, inj.Key, val)
@@ -440,21 +387,16 @@ func IsKey(val any) bool {
 
 // Check for an "empty" value - nil, empty string, array, object.
 
-// denoval collapses NOVAL to nil. Canonical distinguishes undefined from
-// null in exactly one place - typify - and treats them alike everywhere
-// else (`null == val` in JavaScript is true for both). The functions below
-// follow canonical, so they take a value that has already been collapsed.
-//
-// The Group A readers - GetDef, GetProp, GetElem and (through GetProp)
-// HasKey - collapse it on the way in AND on the way out, so a NOVAL reached
-// as a container, a key, or a stored value reads as absent and yields the
-// alt. That is canonical: `getprop({a: undefined}, 'a', alt)` is alt, and
-// `haskey` is false, because `undefined == null` in JavaScript.
 func denoval(val any) any {
 	if NOVAL == val {
 		return nil
 	}
 	return val
+}
+
+// A list slot setval removed, left until Inject's loop for the list ends.
+func _ishole(val any) bool {
+	return SKIP == val
 }
 
 func IsEmpty(val any) bool {
@@ -740,8 +682,7 @@ func Pad(str any, args ...any) string {
 	return s
 }
 
-// Get a list element. The key should be an integer, or a string
-// that parses to an integer. Negative integers count from the end.
+// Get a list element; a negative integer key counts from the end.
 func GetElem(val any, key any, alts ...any) any {
 	var alt any
 	if len(alts) > 0 {
@@ -758,20 +699,16 @@ func GetElem(val any, key any, alts ...any) any {
 	var out any
 
 	if IsList(val) {
-		ks := StrKey(key)
-		if reIntegerKey.MatchString(ks) {
-			nkey, err := strconv.Atoi(ks)
-			if err == nil {
-				list, ok := _asList(val)
-				if !ok {
-					list = _listify(val)
-				}
-				if nkey < 0 {
-					nkey = len(list) + nkey
-				}
-				if nkey >= 0 && nkey < len(list) {
-					out = list[nkey]
-				}
+		list, ok := _asList(val)
+		if !ok {
+			list = _listify(val)
+		}
+		if ki, ok := _listkey(key); ok {
+			if 0 > ki {
+				ki += len(list)
+			}
+			if 0 <= ki && ki < len(list) {
+				out = list[ki]
 			}
 		}
 	}
@@ -808,66 +745,16 @@ func GetProp(val any, key any, alts ...any) any {
 		return alt
 	}
 
-	if IsMap(val) {
-		ks, ok := key.(string)
-		if !ok {
-			ks = StrKey(key)
-		}
+	if IsNode(val) {
+		out = _readprop(val, key)
 
-		v := val.(map[string]any)
-		res, has := v[ks]
-		if has {
-			out = res
-		}
-
-	} else if IsList(val) {
-		ki, ok := key.(int)
-		if !ok {
-			switch kf := key.(type) {
-			case float64:
-				ki = int(kf)
-
-			case string:
-				ki = -1
-				ski, err := strconv.Atoi(key.(string))
-				if nil == err {
-					ki = ski
-				}
-			}
-		}
-
-		if lr, isLR := val.(*ListRef[any]); isLR {
-			if 0 <= ki && ki < len(lr.List) {
-				out = lr.List[ki]
-			}
-		} else {
-			v, ok := val.([]any)
-
-			if !ok {
-				rv := reflect.ValueOf(val)
-				if rv.Kind() == reflect.Slice && 0 <= ki && ki < rv.Len() {
-					out = rv.Index(ki).Interface()
-				}
-
-			} else {
-				if 0 <= ki && ki < len(v) {
-					out = v[ki]
-				}
-			}
-		}
-
-	} else {
+	} else if ks, ok := _keystr(key); ok {
 		valRef := reflect.ValueOf(val)
 		if valRef.Kind() == reflect.Pointer {
 			valRef = valRef.Elem()
 		}
 
 		if valRef.Kind() == reflect.Struct {
-			ks, ok := key.(string)
-			if !ok {
-				ks = StrKey(key)
-			}
-
 			field := valRef.FieldByName(ks)
 			if field.IsValid() {
 				out = field.Interface()
@@ -880,6 +767,120 @@ func GetProp(val any, key any, alts ...any) any {
 	}
 
 	return out
+}
+
+// The value stored at key in a map or list, nil included, or NOVAL. A list
+// reads a non-negative list key, a map a string or number key.
+func _readprop(val any, key any) any {
+	if m, ok := val.(map[string]any); ok {
+		if ks, ok := _keystr(key); ok {
+			if out, has := m[ks]; has {
+				return out
+			}
+		}
+		return NOVAL
+	}
+
+	if !IsList(val) {
+		return NOVAL
+	}
+
+	ki, ok := _listkey(key)
+	if !ok || 0 > ki {
+		return NOVAL
+	}
+
+	switch list := val.(type) {
+	case *ListRef[any]:
+		if ki < len(list.List) {
+			return list.List[ki]
+		}
+	case []any:
+		if ki < len(list) {
+			return list[ki]
+		}
+	default:
+		if rv := reflect.ValueOf(val); ki < rv.Len() {
+			return rv.Index(ki).Interface()
+		}
+	}
+
+	return NOVAL
+}
+
+// A list key's index: an integral number, or the string String(n) prints for
+// one. An index beyond int saturates, so it stays past that end of any list.
+func _listkey(key any) (int, bool) {
+	switch k := key.(type) {
+	case int:
+		return k, true
+	case string:
+		if !reIntegerKey.MatchString(k) {
+			return 0, false
+		}
+		if n, err := strconv.Atoi(k); nil == err {
+			return n, true
+		}
+		if '-' == k[0] {
+			return math.MinInt, true
+		}
+		return math.MaxInt, true
+	}
+
+	f, err := _toFloat64(key)
+	if nil != err || f != math.Trunc(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	if f >= math.MaxInt {
+		return math.MaxInt, true
+	}
+	if f <= math.MinInt {
+		return math.MinInt, true
+	}
+	return int(f), true
+}
+
+// The string a key names in a map: a string itself, a number as String(n)
+// prints it. Anything else names no key.
+func _keystr(key any) (string, bool) {
+	switch k := key.(type) {
+	case string:
+		return k, true
+	case *string:
+		if nil != k {
+			return *k, true
+		}
+		return S_MT, false
+	}
+
+	if _, err := _toFloat64(key); nil != err {
+		return S_MT, false
+	}
+	return _numstr(key), true
+}
+
+// The string JavaScript's String(n) prints for a number.
+func _numstr(n any) string {
+	switch n.(type) {
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return fmt.Sprintf("%d", n)
+	}
+
+	f, _ := _toFloat64(n)
+	switch {
+	case 0 == f:
+		return "0"
+	case math.IsNaN(f):
+		return "NaN"
+	case math.IsInf(f, 1):
+		return "Infinity"
+	case math.IsInf(f, -1):
+		return "-Infinity"
+	}
+
+	// encoding/json writes a float as ES6 Number.prototype.toString does.
+	b, _ := json.Marshal(f)
+	return string(b)
 }
 
 // Sorted keys of a map, or indexes of a list.
@@ -923,11 +924,6 @@ func Items(val any) [][2]any {
 		out := make([][2]any, 0, len(m))
 
 		keys := KeysOf(val)
-		// keys := make([]string, 0, len(m))
-		// for k := range m {
-		// 	keys = append(keys, k)
-		// }
-		// sort.Strings(keys)
 
 		for _, k := range keys {
 			out = append(out, [2]any{k, m[k]})
@@ -1040,15 +1036,6 @@ func ReFindAll(pattern, input string) [][]string {
 	return regexp.MustCompile(pattern).FindAllStringSubmatch(input, -1)
 }
 
-// ReReplace replaces every match. The replacement supports Go's $0..$N
-// reference syntax (functionally equivalent to JS $&..$N).
-//
-// Note: Go's `regexp` (RE2) suppresses an empty match immediately
-// following a non-empty match at the same offset. This is RE2's
-// chosen convention and differs from ECMAScript / Python / Java etc:
-// `re_replace("a*", "abc", "X")` returns "XbXcX" here, "XXbXcX" on
-// PCRE/ECMA engines. The variance is inherent to the host regex
-// package; see REGEX_PATHOLOGICAL.md.
 func ReReplace(pattern, input, replacement string) string {
 	return regexp.MustCompile(pattern).ReplaceAllString(input, replacement)
 }
@@ -1206,9 +1193,6 @@ func Join(arr []any, args ...any) string {
 	return strings.Join(parts, sep)
 }
 
-// Output JSON in a "standard" format, with 2 space indents, each property on a new line,
-// and spaces after {[: and before ]}. Any "weird" values (NaN, etc) are output as null.
-// In general, the behavior of JavaScript's JSON.stringify(val,null,2) is followed.
 func Jsonify(val any, flags ...map[string]any) string {
 	str := S_null
 
@@ -1500,13 +1484,16 @@ func DelProp(parent any, key any) any {
 		return parent
 	}
 
+	if IsCondensed(parent) {
+		panic(errCondensedImmutable)
+	}
+
 	if IsMap(parent) {
 		ks := StrKey(key)
 		delete(parent.(map[string]any), ks)
 	} else if IsList(parent) {
-		ks := StrKey(key)
-		ki, err := _parseInt(ks)
-		if err != nil {
+		ki, ok := _listkey(key)
+		if !ok {
 			return parent
 		}
 		if lr, isLR := parent.(*ListRef[any]); isLR {
@@ -1542,58 +1529,30 @@ func DelProp(parent any, key any) any {
 	return parent
 }
 
-// Safely set a property. Undefined arguments and invalid keys are ignored.
-// Returns the (possibly modified) parent.
-// If the value is undefined the key will be deleted from the parent.
-// If the parent is a list, and the key is negative, prepend the value.
-// NOTE: If the key is above the list size, append the value; below, prepend.
-// If the value is undefined, remove the list element at index key, and shift the
-// remaining elements down.  These rules avoid "holes" in the list.
+// Safely set a property. A list key past the end appends and a negative key
+// prepends. A nil value is stored like any other; DelProp removes a key.
+// Returns the parent, which for a slice may be a new slice: keep the result.
 func SetProp(parent any, key any, newval any) any {
 	if !IsKey(key) {
 		return parent
 	}
 
+	if IsCondensed(parent) {
+		panic(errCondensedImmutable)
+	}
+
 	if IsMap(parent) {
-		m := parent.(map[string]any)
-
-		// Convert key to string
-		ks := ""
-		ks = StrKey(key)
-
-		// Preserve nil values (like JS null). Use DelProp for explicit key removal.
-		m[ks] = newval
+		ks, _ := _keystr(key)
+		parent.(map[string]any)[ks] = newval
 
 	} else if IsList(parent) {
-
-		// Convert key to integer
-		var ki int
-		switch k := key.(type) {
-		case int:
-			ki = k
-		case float64:
-			ki = int(k)
-		case string:
-			kiParsed, e := _parseInt(k)
-			if e == nil {
-				ki = kiParsed
-			} else {
-				// no-op, can't set
-				return parent
-			}
-		default:
+		ki, ok := _listkey(key)
+		if !ok {
 			return parent
 		}
 
 		// ListRef: modify .List in place, return same pointer for reference stability.
 		if lr, isLR := parent.(*ListRef[any]); isLR {
-			if newval == nil {
-				if ki >= 0 && ki < len(lr.List) {
-					copy(lr.List[ki:], lr.List[ki+1:])
-					lr.List = lr.List[:len(lr.List)-1]
-				}
-				return parent
-			}
 			if ki >= 0 {
 				if ki >= len(lr.List) {
 					lr.List = append(lr.List, newval)
@@ -1611,27 +1570,11 @@ func SetProp(parent any, key any, newval any) any {
 
 		arr, genarr := parent.([]any)
 
-		// If newval == nil, remove element [shift down].
-
 		if !genarr {
 			rv := reflect.ValueOf(parent)
 			arr = make([]any, rv.Len())
 			for i := 0; i < rv.Len(); i++ {
 				arr[i] = rv.Index(i).Interface()
-			}
-		}
-
-		if newval == nil {
-			if ki >= 0 && ki < len(arr) {
-				copy(arr[ki:], arr[ki+1:])
-				arr = arr[:len(arr)-1]
-			}
-
-			if !genarr {
-				return _makeArrayType(arr, parent)
-			} else {
-
-				return arr
 			}
 		}
 
@@ -1667,16 +1610,6 @@ func SetProp(parent any, key any, newval any) any {
 	return parent
 }
 
-// Walk a data structure depth first, applying functions to each value.
-// Walk(val, before) - before callback only (pre-order).
-// Walk(val, before, after) - both before and after callbacks.
-// Walk(val, before, after, maxdepth) - with maximum recursion depth.
-// Pass nil for before or after to skip that callback.
-// For backward compatibility, Walk(val, apply) applies the callback after children (post-order).
-//
-// The `path` passed to callbacks is a single mutable slice per depth, reused
-// across recursive calls. Callbacks must clone it (see WalkApply) if they want
-// to retain it beyond the invocation.
 func Walk(
 	val any,
 	apply WalkApply,
@@ -1916,7 +1849,7 @@ func Merge(val any, maxdepths ...int) any {
 
 				if md <= pI {
 					if key != nil {
-						SetProp(cur[pI-1], *key, val)
+						cur[pI-1] = SetProp(cur[pI-1], *key, val)
 					}
 				} else if !IsNode(val) {
 					// Scalars just override directly.
@@ -1928,20 +1861,21 @@ func Merge(val any, maxdepths ...int) any {
 					}
 					tval := dst[pI]
 
-					// Destination empty, create node (unless override is class instance).
-					if nil == tval && 0 == (T_instance&Typify(val)) {
+					if Typify(val) == Typify(tval) {
+						// Matching override and destination, continue with their values.
+						cur[pI] = tval
+					} else if 0 == (T_instance & Typify(val)) {
+						// Otherwise the override wins: a plain node is copied, taking
+						// nothing from the destination, so no later merge writes into it.
 						if IsList(val) {
 							cur[pI] = make([]any, 0)
 						} else {
 							cur[pI] = make(map[string]any)
 						}
-					} else if Typify(val) == Typify(tval) {
-						// Matching override and destination, continue with their values.
-						cur[pI] = tval
+						dst[pI] = nil
 					} else {
-						// Override wins.
+						// A class instance is kept as is, so there is nothing to descend.
 						cur[pI] = val
-						// No need to descend (destination is discarded).
 						val = nil
 					}
 				}
@@ -1952,7 +1886,7 @@ func Merge(val any, maxdepths ...int) any {
 			after := func(
 				key *string,
 				_val any,
-				_parent any,
+				parent any,
 				path []string,
 			) any {
 				cI := len(path)
@@ -1962,10 +1896,11 @@ func Merge(val any, maxdepths ...int) any {
 					return cur[0]
 				}
 
-				value := cur[cI]
+				cur[cI-1] = SetProp(cur[cI-1], *key, cur[cI])
 
-				cur[cI-1] = SetProp(cur[cI-1], *key, value)
-				return value
+				// Walk writes this back into the override, so it is the
+				// override's own child, leaving the override unchanged.
+				return GetProp(parent, *key)
 			}
 
 			// Walk overriding node, creating paths in output as needed.
@@ -1987,13 +1922,6 @@ func Merge(val any, maxdepths ...int) any {
 	return out
 }
 
-// Get a value deep inside a node using a key path.  For example the
-// path `a.b` gets the value 1 from {a:{b:1}}.  The path can specified
-// as a dotted string, or a string array.  If the path starts with a
-// dot (or the first element is "), the path is considered local, and
-// resolved against the `current` argument, if defined.  Integer path
-// parts are used as array indexes.  The inj argument allows for
-// custom handling when called from `inject` or `transform`.
 func GetPath(store any, path any, injdefs ...*Injection) any {
 	var inj *Injection
 	if len(injdefs) > 0 {
@@ -2002,7 +1930,8 @@ func GetPath(store any, path any, injdefs ...*Injection) any {
 
 	var parts []string
 
-	// Operate on a string array.
+	// Operate on a string array: a number part reads as String(n), and any
+	// other part that is not a string makes the whole path miss.
 	switch pp := path.(type) {
 	case []string:
 		parts = make([]string, len(pp))
@@ -2016,10 +1945,31 @@ func GetPath(store any, path any, injdefs ...*Injection) any {
 		}
 	default:
 		if IsList(path) {
-			parts = _resolveStrings(_listify(path))
+			list := _listify(path)
+			parts = make([]string, len(list))
+			for i, part := range list {
+				ps, ok := _keystr(part)
+				if !ok {
+					return nil
+				}
+				parts[i] = ps
+			}
+		} else if _, err := _toFloat64(path); nil == err {
+			parts = []string{_numstr(path)}
 		} else {
 			return nil
 		}
+	}
+
+	// A condensed store reads as the node it was built from, touching only the
+	// nodes on the path. A base changes what the walk below starts from, so a
+	// read with one expands the store instead.
+	if IsCondensed(store) {
+		if nil == inj || S_MT == inj.Base {
+			root := _condenseInt(store.(map[string]any)[S_condroot])
+			return _condenseMaterialise(store, _condenseResolve(store, root, parts))
+		}
+		store = Expand(store)
 	}
 
 	val := store
@@ -2146,6 +2096,10 @@ func GetPath(store any, path any, injdefs ...*Injection) any {
 // String paths are split on ".". If val is the DELETE sentinel,
 // the final key is deleted instead of set.
 func SetPath(store any, path any, val any, injdefs ...map[string]any) any {
+	if IsCondensed(store) {
+		panic(errCondensedImmutable)
+	}
+
 	pathType := Typify(path)
 
 	var parts []any
@@ -2169,10 +2123,17 @@ func SetPath(store any, path any, val any, injdefs ...map[string]any) any {
 	}
 
 	numparts := len(parts)
-	parent := GetProp(store, base, store)
 
-	var grandparent any
-	var grandKey any
+	// The nodes above parent on the path, and the key that leads down from each.
+	var holders []any
+	var keys []any
+
+	parent := store
+	if HasKey(store, base) {
+		parent = GetProp(store, base)
+		holders = []any{store}
+		keys = []any{base}
+	}
 
 	for pI := 0; pI < numparts-1; pI++ {
 		partKey := GetElem(parts, pI)
@@ -2184,38 +2145,57 @@ func SetPath(store any, path any, val any, injdefs ...map[string]any) any {
 			} else {
 				nextParent = map[string]any{}
 			}
-			SetProp(parent, partKey, nextParent)
+			slot := _listSlot(parent, partKey)
+			parent = _keepList(holders, keys, parent, SetProp(parent, partKey, nextParent))
+			partKey = slot
 		}
-		grandparent = parent
-		grandKey = partKey
+		holders = append(holders, parent)
+		keys = append(keys, partKey)
 		parent = nextParent
 	}
 
 	lastKey := GetElem(parts, -1)
 	if val == DELETE {
-		newParent := DelProp(parent, lastKey)
-		if grandparent != nil && IsList(parent) {
-			SetProp(grandparent, grandKey, newParent)
-		}
-		return newParent
-	} else {
-		newParent := SetProp(parent, lastKey, val)
-		if grandparent != nil && IsList(parent) {
-			SetProp(grandparent, grandKey, newParent)
-		}
-		return newParent
+		return _keepList(holders, keys, parent, DelProp(parent, lastKey))
 	}
+	return _keepList(holders, keys, parent, SetProp(parent, lastKey, val))
 }
 
-// Inject store values into a string. Not a public utility - used by
-// `inject`.  Inject are marked with `path` where path is resolved
-// with getpath against the store or current (if defined)
-// arguments. See `getpath`.  Custom injection handling can be
-// provided by inj.handler (this is used for transform functions).
-// The path can also have the special syntax $NAME999 where NAME is
-// upper case letters only, and 999 is any digits, which are
-// discarded. This syntax specifies the name of a transform, and
-// optionally allows transforms to be ordered by alphanumeric sorting.
+// The index where SetProp puts a value written to list under key.
+func _listSlot(list any, key any) any {
+	ki, ok := _listkey(key)
+	if !ok || !IsList(list) {
+		return key
+	}
+	return max(0, min(ki, Size(list)))
+}
+
+// A write to a slice can return a new slice, so it goes back into the holder,
+// and on up the path while each holder is a slice in turn.
+func _keepList(holders []any, keys []any, list any, written any) any {
+	out := written
+	for i := len(holders) - 1; 0 <= i && IsList(list); i-- {
+		list = holders[i]
+		written = _writeBack(list, keys[i], written)
+		holders[i] = written
+	}
+	return out
+}
+
+// A map slot that already holds the list takes the grown slice directly:
+// SetProp refuses some keys GetProp reads, such as "".
+func _writeBack(holder any, key any, val any) any {
+	if m, ok := holder.(map[string]any); ok {
+		if ks, ok := _keystr(key); ok {
+			if _, has := m[ks]; has {
+				m[ks] = val
+				return m
+			}
+		}
+	}
+	return SetProp(holder, key, val)
+}
+
 func _injectStr(
 	val string,
 	store any,
@@ -2225,8 +2205,6 @@ func _injectStr(
 		return S_MT
 	}
 
-	// Pattern examples: "`a.b.c`", "`$NAME`", "`$NAME1`"
-	// fullRe := regexp.MustCompile("^`([^`]+)[0-9]*`$")
 	fullRe := regexp.MustCompile("^`(\\$[A-Z]+|[^`]*)[0-9]*`$")
 	matches := fullRe.FindStringSubmatch(val)
 
@@ -2294,10 +2272,6 @@ func _injectStr(
 	return out
 }
 
-// Inject values from a data store into a node recursively, resolving
-// paths against the store, or current if they are local. The modify
-// argument allows custom modification of the result. The inj
-// (Injection) argument is used to maintain recursive inj.
 func Inject(
 	val any,
 	store any,
@@ -2366,6 +2340,8 @@ func Inject(
 
 	inj.descend()
 
+	inj.Named = false
+
 	// Descend into node
 	if IsNode(val) {
 		childkeys := KeysOf(val)
@@ -2385,6 +2361,7 @@ func Inject(
 		sort.Strings(normalKeys)
 		sort.Strings(transformKeys)
 		nodekeys := append(normalKeys, transformKeys...)
+		inj.Named = IsMap(val) && 0 < len(normalKeys)
 
 		nkI := 0
 		for nkI < len(nodekeys) {
@@ -2422,6 +2399,13 @@ func Inject(
 			nkI = nkI + 1
 		}
 
+		if lr, ok := val.(*ListRef[any]); ok {
+			lr.List = slices.DeleteFunc(lr.List, _ishole)
+		} else if list, ok := val.([]any); ok && slices.ContainsFunc(list, _ishole) {
+			val = slices.DeleteFunc(list, _ishole)
+			SetProp(inj.Parent, inj.Key, val)
+		}
+
 	} else if 0 < (T_string & valType) {
 
 		// Inject paths into string scalars.
@@ -2440,6 +2424,9 @@ func Inject(
 		mkey := inj.Key
 		mparent := inj.Parent
 		mval := GetProp(mparent, mkey)
+		if _ishole(mval) {
+			mval = nil
+		}
 		inj.Modify(
 			mval,
 			mkey,
@@ -2451,8 +2438,6 @@ func Inject(
 
 	inj.Val = val
 
-	// Original val reference may no longer be correct.
-	// This return value is only used as the top level result.
 	rval := GetProp(inj.Parent, S_DTOP)
 
 	return rval
@@ -2610,8 +2595,6 @@ var Transform_MERGE Injector = func(
 			return inj.Key
 		}
 
-		// Literals in the parent have precedence, but we still merge onto
-		// the parent object, so that node tree references are not changed.
 		mergeList := []any{inj.Parent}
 		mergeList = append(mergeList, list...)
 		mergeList = append(mergeList, Clone(inj.Parent))
@@ -2761,14 +2744,12 @@ var Transform_EACH Injector = func(
 
 	SetProp(target, tkey, rval)
 
-	// Prevent callee from damaging first list entry (since we are in val mode).
 	if len(rval) > 0 {
 		return rval[0]
 	}
 	return nil
 }
 
-// transform_PACK => `$PACK`
 var Transform_PACK Injector = func(
 	inj *Injection,
 	val any,
@@ -2950,9 +2931,6 @@ var Transform_PACK Injector = func(
 	return nil
 }
 
-// transform_APPLY => `$APPLY`
-// Reference original spec (enables recursive transformations).
-// Format: ['`$REF`', '`spec-path`']
 var Transform_REF Injector = func(
 	inj *Injection,
 	val any,
@@ -2963,7 +2941,7 @@ var Transform_REF Injector = func(
 		return nil
 	}
 
-	// Get arguments: ['`$REF`', 'ref-path'].
+	// ['`$REF`', 'ref-path']: a relative path starts where this slot is, so .x is a sibling.
 	refpath := GetProp(inj.Parent, 1)
 	inj.KeyI = len(inj.Keys.List)
 
@@ -2980,13 +2958,23 @@ var Transform_REF Injector = func(
 	}
 
 	dpath := make([]string, 0)
-	if len(inj.Path.List) > 1 {
-		dpath = append(dpath, inj.Path.List[1:]...)
+	if n := len(inj.Path.List); n > 3 {
+		dpath = append(dpath, inj.Path.List[1:n-2]...)
 	}
-	refResult := GetPath(spec, refpath, &Injection{
-		Dpath:   dpath,
-		Dparent: GetPath(spec, dpath),
-	})
+	refinj := &Injection{Dpath: dpath, Dparent: GetPath(spec, dpath)}
+	refResult := GetPath(spec, refpath, refinj)
+
+	// A chain of references that comes back to a path it has named names nothing.
+	seen := []any{refpath}
+	for next := refResult; IsList(next) && "`$REF`" == GetProp(next, 0); {
+		nextpath := GetProp(next, 1)
+		if slices.ContainsFunc(seen, func(p any) bool { return _deepequal(p, nextpath) }) {
+			refResult = nil
+			break
+		}
+		seen = append(seen, nextpath)
+		next = GetPath(spec, nextpath, refinj)
+	}
 
 	hasSubRef := false
 	if IsNode(refResult) {
@@ -2998,61 +2986,26 @@ var Transform_REF Injector = func(
 		})
 	}
 
-	tref := Clone(refResult)
-
-	cpath := make([]string, 0)
-	if len(inj.Path.List) > 3 {
-		cpath = append(cpath, inj.Path.List[:len(inj.Path.List)-3]...)
-	}
-	tpath := make([]string, 0)
-	if len(inj.Path.List) >= 1 {
-		tpath = append(tpath, inj.Path.List[:len(inj.Path.List)]...)
-	}
-	tpath = tpath[:len(tpath)-1]
-
-	tcur := GetPath(store, cpath)
-	tval := GetPath(store, tpath)
-
+	// A recursive reference stops where the data does.
+	tval := GetPath(store, inj.Path.List[:len(inj.Path.List)-1])
 	var rval any
-
 	if !hasSubRef || tval != nil {
-		lastPath := S_DTOP
-		if len(tpath) > 0 {
-			lastPath = tpath[len(tpath)-1]
-		}
-		tinj := inj.child(0, []string{lastPath})
-		tinj.Path = &ListRef[string]{List: tpath}
-
-		// TS: tinj.nodes = slice(inj.nodes, -1) → nodes[0:len-1] (all except last)
-		nodesLen := len(inj.Nodes.List)
-		if nodesLen > 1 {
-			tnodeslist := make([]any, nodesLen-1)
-			copy(tnodeslist, inj.Nodes.List[:nodesLen-1])
-			tinj.Nodes = &ListRef[any]{List: tnodeslist}
-		} else {
-			tinj.Nodes = &ListRef[any]{List: []any{}}
-		}
-
-		// TS: tinj.parent = getelem(nodes, -2)
-		if nodesLen >= 2 {
-			tinj.Parent = inj.Nodes.List[nodesLen-2]
-		}
-		tinj.Val = tref
-
-		tinj.Dpath = cpath
-		tinj.Dparent = tcur
-
-		Inject(tref, store, tinj)
-		rval = tinj.Val
+		// Wrapped as the injected spec is: a list directive rewrites its list in place.
+		rval = CloneFlags(refResult, map[string]bool{"wrap": true})
 	}
 
+	// The enclosing loop injects the referenced spec in this list's place, so
+	// neither this pass nor this element leaves a value for modify to check.
 	grandparent := inj.setval(rval, 2)
 
-	if IsList(grandparent) && inj.Prior != nil {
-		inj.Prior.KeyI--
+	if prior := inj.Prior; prior != nil {
+		prior.Modify = nil
+		if IsList(grandparent) || rval != nil {
+			prior.KeyI--
+		}
 	}
 
-	return val
+	return SKIP
 }
 
 var Transform_APPLY Injector = func(
@@ -3138,9 +3091,6 @@ var Transform_APPLY Injector = func(
 	return out
 }
 
-// transform_FORMAT => `$FORMAT`
-// injectChild resolves a child value via injection, going up the injection chain
-// to get the correct data context.
 func InjectChild(child any, store any, inj *Injection) *Injection {
 	cinj := inj
 
@@ -3335,15 +3285,6 @@ var Transform_FORMAT Injector = func(
 // ---------------------------------------------------------------------
 // Transform function: top-level
 
-// Transform returns an error when the transform collected any - an unknown
-// `$FORMAT`, say - and the caller did not supply their own error collector.
-// Canonical TypeScript throws at exactly that point (StructUtility.ts:
-// `const generr = 0 < size(errs) && !collect`), and Validate in this port
-// already surfaces it the same way. Transform did not, so every error a
-// transform collected was silently dropped: `Transform(nil, ["`$FORMAT`",
-// "not-a-format", "a"])` returned nil rather than reporting the unknown
-// format. The corpus pins that behaviour in transform/format, a group this
-// port's own test runner used to skip in full.
 func Transform(
 	data any, // source data
 	spec any, // transform specification
@@ -3616,56 +3557,20 @@ var validate_STRING Injector = func(
 	store any,
 ) any {
 	out := GetProp(inj.Dparent, inj.Key)
+	if nil == out {
+		out = _lookup(inj.Dparent, inj.Key)
+	}
 
 	t := Typify(out)
 	if 0 == (T_string & t) {
-		msg := _invalidTypeMsg(inj.Path.List, S_string, Typename(t), out)
+		msg := _invalidTypeMsg(inj.Path.List, S_string, Typename(t), denoval(out))
 		inj.Errs.Append(msg)
-		return nil
+		return _checked(inj, out)
 	}
 
 	if S_MT == out.(string) {
 		msg := "Empty string at " + Pathify(inj.Path.List, 1)
 		inj.Errs.Append(msg)
-		return nil
-	}
-
-	return out
-}
-
-var validate_OBJECT Injector = func(
-	inj *Injection,
-	_val any,
-	ref *string,
-	store any,
-) any {
-	out := GetProp(inj.Dparent, inj.Key)
-
-	t := Typify(out)
-
-	if 0 == (T_map & t) {
-		msg := _invalidTypeMsg(inj.Path.List, S_object, Typename(t), out)
-		inj.Errs.Append(msg)
-
-		return nil
-	}
-
-	return out
-}
-
-var validate_ARRAY Injector = func(
-	inj *Injection,
-	_val any,
-	ref *string,
-	store any,
-) any {
-	out := GetProp(inj.Dparent, inj.Key)
-
-	t := Typify(out)
-	if 0 == (T_list & t) {
-		msg := _invalidTypeMsg(inj.Path.List, S_array, Typename(t), out)
-		inj.Errs.Append(msg)
-		return nil
 	}
 
 	return out
@@ -3677,7 +3582,11 @@ var validate_ANY Injector = func(
 	ref *string,
 	store any,
 ) any {
-	return GetProp(inj.Dparent, inj.Key)
+	out := GetProp(inj.Dparent, inj.Key)
+	if nil == out {
+		out = _lookup(inj.Dparent, inj.Key)
+	}
+	return _checked(inj, out)
 }
 
 // Generic type validator: handles $INTEGER, $DECIMAL, $NULL, $NIL, $MAP, $LIST, $INSTANCE
@@ -3702,25 +3611,35 @@ var validate_TYPE Injector = func(
 		}
 	}
 
+	// GetProp reads a missing field as nil, and _lookup tells it from a stored
+	// null as NOVAL, which $NULL refuses.
 	out := GetProp(inj.Dparent, inj.Key)
+	if nil == out {
+		out = _lookup(inj.Dparent, inj.Key)
+	}
 	t := Typify(out)
 
-	// In Go, nil represents both null and noval (undefined).
-	// $NIL should match nil values, and $NULL should also match nil.
-	if tname == "nil" && out == nil {
-		return out
-	}
-	if tname == "null" && out == nil {
-		return out
+	// $NIL is absent or null.
+	if tname == "nil" && nil == denoval(out) {
+		return _checked(inj, out)
 	}
 
 	if 0 == (t & typev) {
-		msg := _invalidTypeMsg(inj.Path.List, tname, Typename(t), out)
+		msg := _invalidTypeMsg(inj.Path.List, tname, Typename(t), denoval(out))
 		inj.Errs.Append(msg)
-		return nil
 	}
 
-	return out
+	return _checked(inj, out)
+}
+
+// A checker's result from a _lookup read. setval deletes on nil, so a null
+// the data holds is written into the slot here, and inject skips the slot.
+func _checked(inj *Injection, out any) any {
+	if nil == out && M_VAL == inj.Mode && inj.Full {
+		SetProp(inj.Parent, inj.Key, nil)
+		return SKIP
+	}
+	return denoval(out)
 }
 
 var validate_CHILD Injector = func(
@@ -3740,13 +3659,7 @@ var validate_CHILD Injector = func(
 			tval = map[string]any{}
 
 		} else if !IsMap(tval) {
-			inj.Errs.Append(
-				_invalidTypeMsg(
-					inj.Path.List[:len(inj.Path.List)-1],
-					S_object,
-					Typename(Typify(tval)),
-					tval,
-				))
+			// The validation modify reports the mismatch, once.
 			return nil
 		}
 
@@ -3765,7 +3678,6 @@ var validate_CHILD Injector = func(
 	// List syntax
 	if inj.Mode == M_VAL {
 
-		// We expect 'parent' to be a slice of any, like ["`$CHILD`", childTemplate].
 		if !IsList(inj.Parent) {
 			inj.Errs.Append("Invalid $CHILD as value")
 			return nil
@@ -3784,15 +3696,8 @@ var validate_CHILD Injector = func(
 			return nil
 		}
 
-		// If dparent is not a list => error
+		// Not a list: the validation modify reports the mismatch.
 		if !IsList(dparent) {
-			inj.Errs.Append(
-				_invalidTypeMsg(
-					inj.Path.List[:len(inj.Path.List)-1],
-					S_array,
-					Typename(Typify(dparent)),
-					dparent,
-				))
 			parentList := _listify(inj.Parent)
 			inj.KeyI = len(parentList)
 			return dparent
@@ -3808,7 +3713,6 @@ var validate_CHILD Injector = func(
 			newParent[i] = Clone(child)
 		}
 
-		// Replace parent with the new slice
 		if lr, ok := inj.Parent.(*ListRef[any]); ok {
 			lr.List = newParent
 		} else {
@@ -3834,116 +3738,130 @@ var validate_CHILD Injector = func(
 	return nil
 }
 
-// Forward declaration for validate_ONE
-var validate_ONE Injector
+// The members a spec does not name: the map form is a key, the list form a
+// tuple's last item. Each places clones of its spec for the loop to check.
+var validate_REST Injector = func(
+	inj *Injection,
+	_val any,
+	ref *string,
+	store any,
+) any {
+	if M_KEYPRE == inj.Mode {
+		resttm := denoval(_lookup(inj.Parent, inj.Key))
+		tval := GetProp(inj.Dparent, inj.Path.List[len(inj.Path.List)-2])
+
+		if IsMap(tval) {
+			for _, ckey := range KeysOf(tval) {
+				if !slices.Contains(inj.Keys.List, ckey) {
+					SetProp(inj.Parent, ckey, Clone(resttm))
+					inj.Keys.Append(ckey)
+				}
+			}
+		}
+
+		inj.setval(nil)
+		return nil
+	}
+
+	prior := inj.Prior
+	if M_VAL != inj.Mode || nil == prior || !IsList(prior.Parent) || 0 != inj.KeyI {
+		inj.Errs.Append(_restmsg(inj.Path.List[1:], " must be the last element of an array."))
+		return nil
+	}
+
+	inj.KeyI = len(inj.Keys.List)
+	prior.Modify = nil
+
+	tuple := prior.Parent
+	slot, _ := _listkey(prior.Key)
+	dlist := prior.Dparent
+	numitems := 0
+	if IsList(dlist) {
+		numitems = Size(dlist)
+	}
+
+	if numitems <= slot {
+		inj.setval(nil, 2)
+		return SKIP
+	}
+
+	resttm := denoval(_lookup(inj.Parent, 1))
+	for i := slot; i < numitems; i++ {
+		SetProp(tuple, i, Clone(resttm))
+	}
+	for i := len(prior.Keys.List); i < numitems; i++ {
+		prior.Keys.Append(StrKey(i))
+	}
+
+	prior.KeyI--
+	return SKIP
+}
+
+func _restmsg(path []string, problem string) string {
+	return "The $REST validator at field " + Pathify(path) + problem
+}
+
+// Set after Validate is defined: these validators call Validate.
+var validate_NOF Injector
+var validate_ALL Injector
+var validate_LEN Injector
+var validate_RANGE Injector
+var validate_LIKE Injector
 
 // Forward declaration for validate_EXACT
 var validate_EXACT Injector
 
-// Implementation will be set after Validate is defined
-func init_validate_ONE() {
-	validate_ONE = func(
+func init_validate_count() {
+	// Count the specs that admit the value: ['`$NOF`', count, spec, ...], where
+	// count is an integer, or a map holding min, max or both.
+	validate_NOF = func(
 		inj *Injection,
 		_val any,
 		ref *string,
 		store any,
 	) any {
-		// Only operate in "val mode" (list mode).
-		if inj.Mode == M_VAL {
-			// Validate that parent is a list and we're at the first element
-			if !IsList(inj.Parent) || inj.KeyI != 0 {
-				inj.Errs.Append("The $ONE validator at field " +
-					Pathify(inj.Path.List, 1, 1) +
-					" must be the first element of an array.")
-				return nil
-			}
+		return _validatecount(inj, store, "$NOF", true)
+	}
 
-			// Once we handle `$ONE`, we skip further iteration by setting KeyI to keys.length
-			inj.KeyI = len(inj.Keys.List)
+	// Every spec admits the value: ['`$ALL`', spec, ...].
+	validate_ALL = func(
+		inj *Injection,
+		_val any,
+		ref *string,
+		store any,
+	) any {
+		return _validatecount(inj, store, "$ALL", false)
+	}
 
-			// The parent is assumed to be a slice: ["`$ONE`", alt0, alt1, ...].
-			parentSlice, ok := _asList(inj.Parent)
-			if !ok {
-				return nil
-			}
+	// The value's length is within a bound: ['`$LEN`', bound, spec?], where the
+	// bound is as for a $NOF count. A string's length is in code points.
+	validate_LEN = func(
+		inj *Injection,
+		_val any,
+		ref *string,
+		store any,
+	) any {
+		return _validatebound(inj, store, "$LEN")
+	}
 
-			// Get grandparent and grandkey to replace the structure
-			grandparent := inj.Nodes.List[len(inj.Nodes.List)-2]
-			grandkey := inj.Path.List[len(inj.Path.List)-2]
+	// The value is a number within a bound: ['`$RANGE`', bound, spec?], where the
+	// bound holds min or gt, max or lt, or one of each.
+	validate_RANGE = func(
+		inj *Injection,
+		_val any,
+		ref *string,
+		store any,
+	) any {
+		return _validatebound(inj, store, "$RANGE")
+	}
 
-			// Clean up structure by replacing [$ONE, ...] with current value
-			SetProp(grandparent, grandkey, inj.Dparent)
-			inj.Parent = inj.Dparent
-
-			// Adjust the path
-			inj.Path.List = inj.Path.List[:len(inj.Path.List)-1]
-			inj.Key = inj.Path.List[len(inj.Path.List)-1]
-
-			// The shape alternatives are everything after the first element.
-			tvals := parentSlice[1:] // alt0, alt1, ...
-
-			// Ensure we have at least one alternative
-			if len(tvals) == 0 {
-				inj.Errs.Append("The $ONE validator at field " +
-					Pathify(inj.Path.List, 1, 1) +
-					" must have at least one argument.")
-				return nil
-			}
-
-			// Try each alternative shape
-			for _, tval := range tvals {
-				// Collect errors in a temporary slice
-				var terrs = ListRefCreate[any]()
-
-				// Create a new store for validation
-				vstore := Clone(store).(map[string]any)
-				vstore["$TOP"] = inj.Dparent
-
-				// Attempt validation of data with shape `tval`
-				vcurrent, err := Validate(inj.Dparent, tval, &Injection{Extra: vstore, Errs: terrs})
-
-				// Update the value in the grandparent
-				SetProp(grandparent, grandkey, vcurrent)
-
-				// If no errors, we found a match
-				if err == nil && len(terrs.List) == 0 {
-					return nil
-				}
-			}
-
-			// If we get here, there was no match
-			mapped := make([]string, len(tvals))
-			for i, v := range tvals {
-				mapped[i] = Stringify(v)
-			}
-
-			joined := strings.Join(mapped, ", ")
-
-			re := regexp.MustCompile("`\\$([A-Z]+)`")
-			valdesc := re.ReplaceAllStringFunc(joined, func(match string) string {
-				submatches := re.FindStringSubmatch(match)
-				if len(submatches) == 2 {
-					return strings.ToLower(submatches[1])
-				}
-				return match
-			})
-
-			prefix := ""
-			if len(tvals) > 1 {
-				prefix = "one of "
-			}
-
-			msg := _invalidTypeMsg(
-				inj.Path.List,
-				prefix+valdesc,
-				Typename(Typify(inj.Dparent)),
-				inj.Dparent,
-				"V0210",
-			)
-			inj.Errs.Append(msg)
-		}
-
-		return nil
+	validate_LIKE = func(
+		inj *Injection,
+		_val any,
+		ref *string,
+		store any,
+	) any {
+		return _validatebound(inj, store, "$LIKE")
 	}
 }
 
@@ -3956,7 +3874,6 @@ func init_validate_EXACT() {
 	) any {
 		// Only operate in "val mode" (list mode).
 		if inj.Mode == M_VAL {
-			// Validate that parent is a list and we're at the first element
 			if !IsList(inj.Parent) || inj.KeyI != 0 {
 				inj.Errs.Append("The $EXACT validator at field " +
 					Pathify(inj.Path.List, 1, 1) +
@@ -3964,82 +3881,28 @@ func init_validate_EXACT() {
 				return nil
 			}
 
-			// Once we handle `$EXACT`, we skip further iteration by setting KeyI to keys.length
+			cval := _slotval(inj)
+
 			inj.KeyI = len(inj.Keys.List)
 
-			// The parent is assumed to be a slice: ["`$EXACT`", alt0, alt1, ...].
-			parentSlice, ok := _asList(inj.Parent)
-			if !ok {
-				return nil
-			}
+			// Replace [$EXACT, ...] with the data value; SKIP keeps inject off the detached list.
+			_setslot(inj, cval)
 
-			// Get grandparent and grandkey to replace the structure
-			grandparent := inj.Nodes.List[len(inj.Nodes.List)-2]
-			grandkey := inj.Path.List[len(inj.Path.List)-2]
-
-			// Clean up structure by replacing [$EXACT, ...] with current value
-			SetProp(grandparent, grandkey, inj.Dparent)
-			inj.Parent = inj.Dparent
-
-			// Adjust the path
 			inj.Path.List = inj.Path.List[:len(inj.Path.List)-1]
-			inj.Key = inj.Path.List[len(inj.Path.List)-1]
 
-			// The exact values to match are everything after the first element.
-			tvals := parentSlice[1:] // alt0, alt1, ...
-
-			// Ensure we have at least one alternative
+			tvals := Slice(inj.Parent, 1).([]any)
 			if len(tvals) == 0 {
 				inj.Errs.Append("The $EXACT validator at field " +
 					Pathify(inj.Path.List, 1, 1) +
 					" must have at least one argument.")
-				return nil
+				return SKIP
 			}
 
-			// See if we can find an exact value match
-			var currentStr *string
 			for _, tval := range tvals {
-				exactMatch := false
-
-				if !exactMatch {
-					// Unwrap ListRefs for comparison since data and spec may have
-					// different wrapping levels.
-					unwrapFlags := map[string]bool{"unwrap": true}
-					utval := CloneFlags(tval, unwrapFlags)
-					ucurrent := CloneFlags(inj.Dparent, unwrapFlags)
-					exactMatch = reflect.DeepEqual(utval, ucurrent)
-				}
-
-				if !exactMatch && IsNode(tval) {
-					if nil == currentStr {
-						tmpstr := Stringify(inj.Dparent)
-						currentStr = &tmpstr
-					}
-					tvalStr := Stringify(tval)
-					exactMatch = tvalStr == *currentStr
-				}
-
-				if exactMatch {
-					return nil
+				if _deepequal(tval, cval) {
+					return SKIP
 				}
 			}
-
-			// If we get here, there was no match
-			mapped := make([]string, len(tvals))
-			for i, v := range tvals {
-				mapped[i] = Stringify(v)
-			}
-
-			joined := strings.Join(mapped, ", ")
-
-			re := regexp.MustCompile("`\\$([A-Z]+)`")
-			valdesc := re.ReplaceAllStringFunc(joined, func(match string) string {
-				submatches := re.FindStringSubmatch(match)
-				if len(submatches) == 2 {
-					return strings.ToLower(submatches[1])
-				}
-				return match
-			})
 
 			prefix := ""
 			if len(inj.Path.List) <= 1 {
@@ -4051,20 +3914,317 @@ func init_validate_EXACT() {
 				oneOf = "one of "
 			}
 
+			found := denoval(cval)
 			msg := _invalidTypeMsg(
 				inj.Path.List,
-				prefix+"exactly equal to "+oneOf+valdesc,
-				Typename(Typify(inj.Dparent)),
-				inj.Dparent,
+				prefix+"exactly equal to "+oneOf+_valdesc(tvals),
+				Typename(Typify(found)),
+				found,
 				"V0110",
 			)
 			inj.Errs.Append(msg)
+
+			return SKIP
 		} else {
 			DelProp(inj.Parent, inj.Key)
 		}
 
 		return nil
 	}
+}
+
+// The counting list directives. Without a count, every spec has to admit.
+func _validatecount(inj *Injection, store any, name string, counted bool) any {
+	if M_VAL != inj.Mode {
+		return nil
+	}
+
+	if !IsList(inj.Parent) || 0 != inj.KeyI {
+		inj.Errs.Append("The " + name + " validator at field " +
+			Pathify(inj.Path.List, 1, 1) +
+			" must be the first element of an array.")
+		return nil
+	}
+
+	cval := _slotval(inj)
+
+	inj.KeyI = len(inj.Keys.List)
+
+	// Replace the directive's list with the data value. Each return is SKIP, so
+	// that inject leaves the detached list alone and validates nothing in it.
+	_setslot(inj, cval)
+
+	inj.Path.List = inj.Path.List[:len(inj.Path.List)-1]
+
+	var count any = NOVAL
+	argsfrom := 1
+	if counted {
+		count = _lookup(inj.Parent, 1)
+		argsfrom = 2
+	}
+	tvals := Slice(inj.Parent, argsfrom).([]any)
+	numtvals := len(tvals)
+	field := "The " + name + " validator at field " + Pathify(inj.Path.List, 1)
+
+	if 0 == numtvals {
+		if counted {
+			inj.Errs.Append(field + " must have a count and at least one argument.")
+		} else {
+			inj.Errs.Append(field + " must have at least one argument.")
+		}
+		return SKIP
+	}
+
+	lo, hi, countdesc := numtvals, numtvals, "all"
+	if counted {
+		lo, hi, countdesc = _nofcount(count, numtvals)
+	}
+
+	if "" == countdesc {
+		inj.Errs.Append(field + " has an invalid count: " + Stringify(denoval(count)) + ".")
+		return SKIP
+	}
+
+	admitted := 0
+	for tI := 0; tI < numtvals; tI++ {
+		left := numtvals - tI
+
+		// Stop once the specs left cannot change the verdict.
+		if hi < admitted || admitted+left < lo || (lo <= admitted && admitted+left <= hi) {
+			break
+		}
+
+		if _admits(cval, tvals[tI], inj, store) {
+			admitted++
+		}
+	}
+
+	if admitted < lo || hi < admitted {
+		found := denoval(cval)
+		inj.Errs.Append(_invalidTypeMsg(
+			inj.Path.List,
+			countdesc+" of "+_valdesc(tvals),
+			Typename(Typify(found)),
+			found,
+			"V0310",
+		))
+	}
+
+	return SKIP
+}
+
+// The bounding list directives: a bound or pattern, then at most one spec that also admits.
+func _validatebound(inj *Injection, store any, name string) any {
+	if M_VAL != inj.Mode {
+		return nil
+	}
+
+	if !IsList(inj.Parent) || 0 != inj.KeyI {
+		inj.Errs.Append("The " + name + " validator at field " +
+			Pathify(inj.Path.List, 1, 1) +
+			" must be the first element of an array.")
+		return nil
+	}
+
+	cval := _slotval(inj)
+
+	inj.KeyI = len(inj.Keys.List)
+
+	// As for the counting directives: SKIP keeps inject off the detached list.
+	_setslot(inj, cval)
+
+	inj.Path.List = inj.Path.List[:len(inj.Path.List)-1]
+
+	field := "The " + name + " validator at field " + Pathify(inj.Path.List, 1)
+	nargs := Size(inj.Parent) - 1
+	islen := "$LEN" == name
+	islike := "$LIKE" == name
+	argname := "bound"
+	if islike {
+		argname = "pattern"
+	}
+
+	if nargs < 1 || 2 < nargs {
+		inj.Errs.Append(field + " must have a " + argname + " and at most one spec.")
+		return SKIP
+	}
+
+	bound := _lookup(inj.Parent, 1)
+	pattern, _ := bound.(string)
+	lo, hi, desc := 0, 0, ""
+	if islen {
+		lo, hi, desc = _lenbound(bound)
+	} else if !islike {
+		desc = _rangedesc(bound)
+	} else if nil != _likere(bound) {
+		desc = "like /" + pattern + "/"
+	}
+
+	if "" == desc {
+		inj.Errs.Append(field + " has an invalid " + argname + ": " + Stringify(denoval(bound)) + ".")
+		return SKIP
+	}
+
+	found := denoval(cval)
+	ctypename := Typename(Typify(found))
+
+	if 2 == nargs {
+		spec := _lookup(inj.Parent, 2)
+		if !_admits(cval, spec, inj, store) {
+			inj.Errs.Append(_invalidTypeMsg(inj.Path.List, _valdesc([]any{spec}), ctypename, found, "V0410"))
+			return SKIP
+		}
+	}
+
+	needtype, needbits := S_number, T_number
+	if islen {
+		needtype, needbits = "string, list or map", T_string|T_list|T_map
+	} else if islike {
+		needtype, needbits = S_string, T_string
+	}
+
+	if 0 == (needbits & Typify(cval)) {
+		inj.Errs.Append(_invalidTypeMsg(inj.Path.List, needtype, ctypename, found, "V0420"))
+		return SKIP
+	}
+
+	inbound := false
+	if islen {
+		length := Size(cval)
+		if s, ok := cval.(string); ok {
+			length = utf8.RuneCountInString(s)
+		}
+		inbound = lo <= length && (-1 == hi || length <= hi)
+	} else if islike {
+		inbound = ReTest(pattern, cval.(string))
+	} else {
+		inbound = _inrange(bound, cval)
+	}
+
+	if !inbound {
+		prefix := ""
+		if len(inj.Path.List) <= 1 {
+			prefix = "value "
+		}
+		inj.Errs.Append(_invalidTypeMsg(inj.Path.List, prefix+desc, ctypename, found, "V0430"))
+	}
+
+	return SKIP
+}
+
+// The bounds of a $LEN bound, with -1 for no maximum, and the words for it,
+// which are "" when the bound is invalid.
+func _lenbound(bound any) (int, int, string) {
+	lo, hi, countdesc := _nofcount(bound, -1)
+
+	if "" == countdesc {
+		return 0, 0, ""
+	}
+
+	desc := ""
+	if lo == hi {
+		desc = strconv.Itoa(lo)
+	} else if -1 == hi {
+		desc = "at least " + strconv.Itoa(lo)
+	} else if 0 == lo {
+		desc = "at most " + strconv.Itoa(hi)
+	} else {
+		desc = strconv.Itoa(lo) + " to " + strconv.Itoa(hi)
+	}
+
+	return lo, hi, "of length " + desc
+}
+
+// A $LIKE pattern compiled by the port's own regex engine; nil unless it
+// compiles. ReCompile panics on a pattern regexp refuses.
+func _likere(pattern any) (like *regexp.Regexp) {
+	s, ok := pattern.(string)
+	if !ok {
+		return nil
+	}
+	defer func() {
+		if nil != recover() {
+			like = nil
+		}
+	}()
+	return ReCompile(s)
+}
+
+// The words for a $RANGE bound, which are "" when the bound is invalid.
+func _rangedesc(bound any) string {
+	if !IsMap(bound) {
+		return ""
+	}
+
+	cmin := _lookup(bound, "min")
+	cmax := _lookup(bound, "max")
+	gt := _lookup(bound, "gt")
+	lt := _lookup(bound, "lt")
+
+	lower := cmin
+	if NOVAL == cmin {
+		lower = gt
+	}
+	upper := cmax
+	if NOVAL == cmax {
+		upper = lt
+	}
+
+	numkeys := 0
+	for _, n := range []any{cmin, cmax, gt, lt} {
+		if NOVAL != n {
+			if 0 == (T_number & Typify(n)) {
+				return ""
+			}
+			numkeys++
+		}
+	}
+
+	lowerf, _ := _toFloat64(lower)
+	upperf, _ := _toFloat64(upper)
+
+	valid := 0 < Size(bound) &&
+		Size(bound) == numkeys &&
+		(NOVAL == cmin || NOVAL == gt) &&
+		(NOVAL == cmax || NOVAL == lt) &&
+		(NOVAL == lower || NOVAL == upper || lowerf <= upperf)
+
+	if !valid {
+		return ""
+	}
+
+	parts := []string{}
+	if NOVAL != cmin {
+		parts = append(parts, "at least "+Stringify(cmin))
+	} else if NOVAL != gt {
+		parts = append(parts, "greater than "+Stringify(gt))
+	}
+	if NOVAL != cmax {
+		parts = append(parts, "at most "+Stringify(cmax))
+	} else if NOVAL != lt {
+		parts = append(parts, "less than "+Stringify(lt))
+	}
+
+	return strings.Join(parts, " and ")
+}
+
+// A number within a valid $RANGE bound.
+func _inrange(bound any, val any) bool {
+	v, _ := _toFloat64(val)
+	limit := func(key string) (float64, bool) {
+		b, err := _toFloat64(_lookup(bound, key))
+		return b, nil == err
+	}
+
+	cmin, hasmin := limit("min")
+	cmax, hasmax := limit("max")
+	gt, hasgt := limit("gt")
+	lt, haslt := limit("lt")
+
+	return (!hasmin || cmin <= v) &&
+		(!hasmax || v <= cmax) &&
+		(!hasgt || gt < v) &&
+		(!haslt || v < lt)
 }
 
 func makeValidation(exact bool) Modify {
@@ -4089,7 +4249,7 @@ func makeValidation(exact bool) Modify {
 			return
 		}
 
-		pval := GetProp(parent, key)
+		pval := val
 		ptype := Typify(pval)
 
 		// Delete any special commands remaining.
@@ -4122,8 +4282,8 @@ func makeValidation(exact bool) Modify {
 			ckeys := KeysOf(cval)
 			pkeys := KeysOf(pval)
 
-			// Empty spec object {} means object can be open (any keys).
-			if len(pkeys) > 0 && GetProp(pval, "`$OPEN`") != true {
+			// Only a spec written as {} is open, even if named keys resolved away.
+			if (len(pkeys) > 0 || inj.Named) && GetProp(pval, "`$OPEN`") != true {
 				// Literal presence: the shape DECLARES ckey even when its value
 				// is nil. Canonical uses `NONE === _lookup`; HasKey is Group A
 				// (value-based) and would drop records with a nil field from an
@@ -4152,6 +4312,19 @@ func makeValidation(exact bool) Modify {
 		} else if IsList(cval) {
 			if !IsList(val) {
 				inj.Errs.Append(_invalidTypeMsg(inj.Path.List, Typename(ptype), Typename(ctype), cval))
+			} else if 0 < Size(pval) {
+				// Closed list, so reject items past the end of the shape.
+				badkeys := []string{}
+				for i := Size(pval); i < Size(cval); i++ {
+					badkeys = append(badkeys, StrKey(i))
+				}
+				if len(badkeys) > 0 {
+					inj.Errs.Append("Unexpected keys at field " + Pathify(inj.Path.List, 1) +
+						": " + strings.Join(badkeys, ", "))
+				}
+			} else {
+				// Empty spec list [] means list can be open (any items).
+				Merge([]any{pval, cval})
 			}
 		} else if exact {
 			// Select needs exact matches for scalar values.
@@ -4241,10 +4414,10 @@ func Validate(
 		errs = ListRefCreate[any]()
 	}
 
-	// Initialize validate_ONE if not already initialized.
-	// This avoids a circular reference error, validate_ONE calls Validate.
-	if validate_ONE == nil {
-		init_validate_ONE()
+	// Initialize the validators that call Validate if not already initialized.
+	// This avoids a circular reference error.
+	if validate_NOF == nil {
+		init_validate_count()
 	}
 
 	// Initialize validate_EXACT if not already initialized.
@@ -4262,9 +4435,6 @@ func Validate(
 		"$MERGE":  nil,
 		"$EACH":   nil,
 		"$PACK":   nil,
-		"$BT":     nil,
-		"$DS":     nil,
-		"$WHEN":   nil,
 
 		// Add validation commands
 		"$STRING":   validate_STRING,
@@ -4278,12 +4448,15 @@ func Validate(
 		"$LIST":     validate_TYPE,
 		"$FUNCTION": validate_TYPE,
 		"$INSTANCE": validate_TYPE,
-		"$OBJECT":   validate_OBJECT,
-		"$ARRAY":    validate_ARRAY,
 		"$ANY":      validate_ANY,
 		"$CHILD":    validate_CHILD,
-		"$ONE":      validate_ONE,
 		"$EXACT":    validate_EXACT,
+		"$NOF":      validate_NOF,
+		"$ALL":      validate_ALL,
+		"$LEN":      validate_LEN,
+		"$RANGE":    validate_RANGE,
+		"$LIKE":     validate_LIKE,
+		"$REST":     validate_REST,
 	}
 
 	// Add any extra validation commands
@@ -4315,11 +4488,17 @@ func Validate(
 		validationFn = makeValidation(true)
 	}
 
-	// Run the transformation with validation and _validatehandler
-	out := TransformModifyHandler(data, spec, store, validationFn, _validatehandler, errs, meta)
+	// A spec that names an unknown checker validates nothing.
+	numerrs := len(errs.List)
+	_checknames(spec, store, []string{}, errs, false)
 
-	// Generate an error if we collected any errors and the caller didn't provide
-	// their own error collection
+	var out any
+	if numerrs < len(errs.List) {
+		out = Clone(data)
+	} else {
+		out = TransformModifyHandler(data, spec, store, validationFn, _validatehandler, errs, meta)
+	}
+
 	var err error
 	generr := 0 < len(errs.List) && collecterrs == nil
 	if generr {
@@ -4513,6 +4692,11 @@ var select_CMP Injector = func(
 	ref *string,
 	store any,
 ) any {
+	// The list form of $LIKE is validate's checker; the key form is this operator.
+	if M_VAL == inj.Mode && nil != ref && "$LIKE" == *ref {
+		return validate_LIKE(inj, val, ref, store)
+	}
+
 	if M_KEYPRE == inj.Mode {
 		term := GetProp(inj.Parent, inj.Key)
 
@@ -4582,8 +4766,8 @@ func validateCollectExact(
 		errs = ListRefCreate[any]()
 	}
 
-	if validate_ONE == nil {
-		init_validate_ONE()
+	if validate_NOF == nil {
+		init_validate_count()
 	}
 	if validate_EXACT == nil {
 		init_validate_EXACT()
@@ -4597,9 +4781,6 @@ func validateCollectExact(
 		"$MERGE":  nil,
 		"$EACH":   nil,
 		"$PACK":   nil,
-		"$BT":     nil,
-		"$DS":     nil,
-		"$WHEN":   nil,
 
 		"$STRING":   validate_STRING,
 		"$NUMBER":   validate_TYPE,
@@ -4612,12 +4793,15 @@ func validateCollectExact(
 		"$LIST":     validate_TYPE,
 		"$FUNCTION": validate_TYPE,
 		"$INSTANCE": validate_TYPE,
-		"$OBJECT":   validate_OBJECT,
-		"$ARRAY":    validate_ARRAY,
 		"$ANY":      validate_ANY,
 		"$CHILD":    validate_CHILD,
-		"$ONE":      validate_ONE,
 		"$EXACT":    validate_EXACT,
+		"$NOF":      validate_NOF,
+		"$ALL":      validate_ALL,
+		"$LEN":      validate_LEN,
+		"$RANGE":    validate_RANGE,
+		"$LIKE":     validate_LIKE,
+		"$REST":     validate_REST,
 	}
 
 	for k, fn := range extra {
@@ -4625,6 +4809,13 @@ func validateCollectExact(
 	}
 
 	store["$ERRS"] = errs
+
+	// A spec that names an unknown checker validates nothing.
+	numerrs := len(errs.List)
+	_checknames(spec, store, []string{}, errs, false)
+	if numerrs < len(errs.List) {
+		return
+	}
 
 	meta := map[string]any{S_BEXACT: true}
 	TransformModifyHandler(data, spec, store, makeValidation(true), _validatehandler, errs, meta)
@@ -4679,16 +4870,7 @@ func Select(children any, query any) []any {
 
 	q := Clone(query)
 
-	// Mark all map nodes as open so extra keys don't fail validation.
-	Walk(q, func(key *string, v any, parent any, path []string) any {
-		if IsMap(v) {
-			m := v.(map[string]any)
-			if _, has := m[S_BOPEN]; !has {
-				m[S_BOPEN] = true
-			}
-		}
-		return v
-	})
+	_openquery(q)
 
 	for _, child := range childList {
 		errs := ListRefCreate[any]()
@@ -4699,6 +4881,502 @@ func Select(children any, query any) []any {
 	}
 
 	return results
+}
+
+// Open every map in a select query, so a child may hold keys the query does
+// not name, but leave a directive's literals as written: what $EXACT
+// compares, and the count or bound of $NOF, $LEN and $RANGE.
+func _openquery(q any) {
+	if m, ok := q.(map[string]any); ok {
+		if nil == m[S_BOPEN] {
+			m[S_BOPEN] = true
+		}
+		for _, v := range m {
+			_openquery(v)
+		}
+	} else if IsList(q) {
+		list := _listify(q)
+		head := ""
+		if 0 < len(list) {
+			head, _ = list[0].(string)
+		}
+		exact := S_BEXACT == head
+		bounded := "`$NOF`" == head || "`$LEN`" == head || "`$RANGE`" == head
+		for i, v := range list {
+			literal := 0 < i && (exact || (bounded && 1 == i))
+			if !literal {
+				_openquery(v)
+			}
+		}
+	}
+}
+
+// Condensed structures
+// ====================
+
+const CONDENSE_VERSION = 1
+
+// Node kinds: the first element of every node encoding.
+const (
+	CONDENSE_MAP = iota
+	CONDENSE_LIST
+	CONDENSE_STR
+	CONDENSE_NUM
+	CONDENSE_TRUE
+	CONDENSE_FALSE
+	CONDENSE_NULL
+)
+
+const (
+	S_condense = "$condense"
+	S_condsym  = "sym"
+	S_condnode = "node"
+	S_condroot = "root"
+)
+
+var errCondensedImmutable = errors.New(
+	"struct: condensed structures are immutable - expand() first, then modify the copy")
+
+// The version must match, not merely be numeric: a future profile would
+// otherwise be decoded under this one's schema.
+func IsCondensed(val any) bool {
+	m, ok := val.(map[string]any)
+	if !ok {
+		return false
+	}
+	version, verr := _toFloat64(m[S_condense])
+	_, rerr := _toFloat64(m[S_condroot])
+	return nil == verr && CONDENSE_VERSION == version &&
+		IsList(m[S_condsym]) && IsList(m[S_condnode]) && nil == rerr
+}
+
+// Condense any JSON-shaped node. Pure: the same input always produces the
+// same result, on every port.
+func Condense(val any) any {
+	// Pass one: every distinct map key and string value, once, sorted. Byte
+	// order is code-point order in UTF-8.
+	symset := map[string]bool{}
+	var collect func(n any)
+	collect = func(n any) {
+		if m, ok := n.(map[string]any); ok {
+			for k, v := range m {
+				symset[k] = true
+				collect(v)
+			}
+		} else if IsList(n) {
+			for _, v := range _listify(n) {
+				collect(v)
+			}
+		} else if s, ok := n.(string); ok {
+			symset[s] = true
+		}
+	}
+	collect(val)
+
+	syms := make([]string, 0, len(symset))
+	for s := range symset {
+		syms = append(syms, s)
+	}
+	sort.Strings(syms)
+
+	sym := make([]any, len(syms))
+	symid := make(map[string]int, len(syms))
+	for i, s := range syms {
+		sym[i] = s
+		symid[s] = i
+	}
+
+	// Pass two: build post-order, interning on the encoding, so identical
+	// subtrees are one node by the time a parent refers to them.
+	node := []any{}
+	seen := map[string]int{}
+
+	intern := func(enc []any) int {
+		enckey := _condenseKey(enc)
+		if hit, has := seen[enckey]; has {
+			return hit
+		}
+		idx := len(node)
+		node = append(node, enc)
+		seen[enckey] = idx
+		return idx
+	}
+
+	var build func(n any) int
+	build = func(n any) int {
+		if m, ok := n.(map[string]any); ok {
+			enc := []any{CONDENSE_MAP}
+			// KeysOf sorts by byte, which is code-point order in UTF-8, so the
+			// key ids ascend and lookup can bisect.
+			for _, k := range KeysOf(m) {
+				enc = append(enc, symid[k], build(m[k]))
+			}
+			return intern(enc)
+		}
+		if IsList(n) {
+			enc := []any{CONDENSE_LIST}
+			for _, v := range _listify(n) {
+				enc = append(enc, build(v))
+			}
+			return intern(enc)
+		}
+		if s, ok := n.(string); ok {
+			return intern([]any{CONDENSE_STR, symid[s]})
+		}
+		if _, err := _toFloat64(n); nil == err {
+			return intern([]any{CONDENSE_NUM, n})
+		}
+		if b, ok := n.(bool); ok {
+			if b {
+				return intern([]any{CONDENSE_TRUE})
+			}
+			return intern([]any{CONDENSE_FALSE})
+		}
+		return intern([]any{CONDENSE_NULL})
+	}
+
+	root := build(val)
+
+	return map[string]any{
+		S_condense: CONDENSE_VERSION,
+		S_condsym:  sym,
+		S_condnode: node,
+		S_condroot: root,
+	}
+}
+
+// The value a condensed structure stands for. Any other value comes back
+// unchanged, so a caller holding either shape can call Expand.
+func Expand(cond any) any {
+	if !IsCondensed(cond) {
+		return cond
+	}
+	return _condenseMaterialise(cond, _condenseInt(cond.(map[string]any)[S_condroot]))
+}
+
+// A cursor into a condensed structure. Reads resolve by integer index and
+// touch only the nodes on the path, so the cost of a lookup follows path
+// depth and result size, never total structure size.
+type CondensedView struct {
+	cond  any
+	start int
+	memo  map[int]any
+}
+
+// CondenseView starts at node opts[0] when given, else at the root. Views
+// made with At share opts[1], the memo that Ref reads.
+func CondenseView(cond any, opts ...any) *CondensedView {
+	start := -1
+	if 0 < len(opts) && nil != denoval(opts[0]) {
+		start = _condenseInt(opts[0])
+	} else if IsCondensed(cond) {
+		start = _condenseInt(cond.(map[string]any)[S_condroot])
+	}
+
+	var memo map[int]any
+	if 1 < len(opts) {
+		memo, _ = opts[1].(map[int]any)
+	}
+	if nil == memo {
+		memo = map[int]any{}
+	}
+
+	return &CondensedView{cond: cond, start: start, memo: memo}
+}
+
+// The value at path, materialised: a container comes back as a copy.
+func (v *CondensedView) Get(path ...any) any {
+	return _condenseMaterialise(v.cond, v.resolve(path))
+}
+
+// The key names at path, with no value decoded.
+func (v *CondensedView) Keys(path ...any) []string {
+	at := v.resolve(path)
+	if 0 > at {
+		return []string{}
+	}
+	return _condenseKeys(v.cond, at)
+}
+
+func (v *CondensedView) Has(path ...any) bool {
+	return 0 <= v.resolve(path)
+}
+
+// A cursor at path, sharing this view's memo. Nothing is decoded.
+func (v *CondensedView) At(path ...any) *CondensedView {
+	return CondenseView(v.cond, v.resolve(path), v.memo)
+}
+
+func (v *CondensedView) Value() any {
+	return _condenseMaterialise(v.cond, v.start)
+}
+
+func (v *CondensedView) Size() int {
+	enc, has := _condenseEnc(v.cond, v.start)
+	if !has {
+		return 0
+	}
+	switch _condenseKind(enc) {
+	case CONDENSE_MAP:
+		return (len(enc) - 1) / 2
+	case CONDENSE_LIST:
+		return len(enc) - 1
+	}
+	return 0
+}
+
+func (v *CondensedView) Exists() bool {
+	return 0 <= v.start
+}
+
+// Unlike Value and Get, a shared materialisation: the same container for the
+// same node from every view on the memo, so a change to it reaches them all.
+func (v *CondensedView) Ref() any {
+	if out, has := v.memo[v.start]; has {
+		return out
+	}
+	out := _condenseMaterialise(v.cond, v.start)
+	v.memo[v.start] = out
+	return out
+}
+
+func (v *CondensedView) resolve(path []any) int {
+	var p any
+	if 0 < len(path) {
+		p = path[0]
+	}
+	parts, ok := _condenseParts(p)
+	if !ok {
+		return -1
+	}
+	return _condenseResolve(v.cond, v.start, parts)
+}
+
+// The interning key of a node encoding. Every element is a number, keyed by
+// value, so an integer and a decimal with the same value share a node.
+func _condenseKey(enc []any) string {
+	parts := make([]string, len(enc))
+	for i, e := range enc {
+		f, _ := _toFloat64(e)
+		if 0 == f {
+			f = 0 // Negative zero keys as zero.
+		}
+		parts[i] = strconv.FormatFloat(f, 'g', -1, 64)
+	}
+	return strings.Join(parts, ",")
+}
+
+// A kind, symbol id or node index from an encoding, or -1 for anything but a
+// non-negative integer.
+func _condenseInt(v any) int {
+	f, err := _toFloat64(v)
+	if nil != err || f != math.Trunc(f) || f < 0 || f > math.MaxInt32 {
+		return -1
+	}
+	return int(f)
+}
+
+func _condenseTable(cond any, name string) []any {
+	m, _ := cond.(map[string]any)
+	return _listify(m[name])
+}
+
+// The encoding of node idx, and whether there is such a node.
+func _condenseEnc(cond any, idx int) ([]any, bool) {
+	node := _condenseTable(cond, S_condnode)
+	if idx < 0 || idx >= len(node) || nil == node[idx] {
+		return nil, false
+	}
+	return _listify(node[idx]), true
+}
+
+func _condenseKind(enc []any) int {
+	if 0 == len(enc) {
+		return -1
+	}
+	return _condenseInt(enc[0])
+}
+
+func _condenseSymAt(sym []any, v any) (string, bool) {
+	i := _condenseInt(v)
+	if i < 0 || i >= len(sym) {
+		return S_MT, false
+	}
+	s, ok := sym[i].(string)
+	return s, ok
+}
+
+// Resolve a symbol to its id by bisecting the sorted symbol table. -1 when
+// the string occurs nowhere in the structure, a fast negative for a key.
+func _condenseSymId(cond any, key string) int {
+	sym := _condenseTable(cond, S_condsym)
+	lo, hi := 0, len(sym)-1
+	for lo <= hi {
+		mid := (lo + hi) >> 1
+		s, _ := sym[mid].(string)
+		if s == key {
+			return mid
+		}
+		if s < key {
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return -1
+}
+
+// The node index of key inside node idx, or -1. Touches only this node.
+func _condenseChild(cond any, idx int, key string) int {
+	enc, has := _condenseEnc(cond, idx)
+	if !has {
+		return -1
+	}
+
+	switch _condenseKind(enc) {
+	case CONDENSE_MAP:
+		symid := _condenseSymId(cond, key)
+		if 0 > symid {
+			return -1
+		}
+		// Pairs live at [1,2], [3,4], ... with keys ascending: bisect the pairs.
+		lo, hi := 0, (len(enc)-1)/2-1
+		for lo <= hi {
+			mid := (lo + hi) >> 1
+			k := _condenseInt(enc[1+mid*2])
+			if k == symid {
+				return _condenseInt(enc[2+mid*2])
+			}
+			if k < symid {
+				lo = mid + 1
+			} else {
+				hi = mid - 1
+			}
+		}
+
+	case CONDENSE_LIST:
+		if i, ok := _listkey(key); ok && 0 <= i && i < len(enc)-1 {
+			return _condenseInt(enc[1+i])
+		}
+	}
+
+	return -1
+}
+
+// A path as parts: a list is its parts, a string splits on dots, no path is
+// no parts, and any other value is one part, its string form. False when a
+// list part is neither a string nor a number, which names no child.
+func _condenseParts(path any) ([]string, bool) {
+	path = denoval(path)
+	if IsList(path) {
+		list := _listify(path)
+		parts := make([]string, len(list))
+		for i, p := range list {
+			ps, ok := _keystr(p)
+			if !ok {
+				return nil, false
+			}
+			parts[i] = ps
+		}
+		return parts, true
+	}
+	if s, ok := path.(string); ok {
+		if S_MT == s {
+			return nil, true
+		}
+		return strings.Split(s, S_DT), true
+	}
+	if nil == path {
+		return nil, true
+	}
+	return []string{Stringify(path)}, true
+}
+
+// Walk path parts from a starting node, returning the node index or -1.
+func _condenseResolve(cond any, idx int, parts []string) int {
+	at := idx
+	for _, part := range parts {
+		if 0 > at {
+			return -1
+		}
+		if S_MT == part {
+			continue
+		}
+		at = _condenseChild(cond, at, part)
+	}
+	return at
+}
+
+// The value of node idx as a fresh tree, nil when there is no such node.
+// Materialisations never share a container, though the condensed form shares
+// nodes.
+func _condenseMaterialise(cond any, idx int) any {
+	sym := _condenseTable(cond, S_condsym)
+	node := _condenseTable(cond, S_condnode)
+
+	var rebuild func(i int) any
+	rebuild = func(i int) any {
+		if i < 0 || i >= len(node) || nil == node[i] {
+			return nil
+		}
+		enc := _listify(node[i])
+		switch _condenseKind(enc) {
+		case CONDENSE_MAP:
+			out := map[string]any{}
+			for j := 1; j+1 < len(enc); j += 2 {
+				if k, ok := _condenseSymAt(sym, enc[j]); ok {
+					out[k] = rebuild(_condenseInt(enc[j+1]))
+				}
+			}
+			return out
+		case CONDENSE_LIST:
+			out := make([]any, 0, len(enc)-1)
+			for _, e := range enc[1:] {
+				out = append(out, rebuild(_condenseInt(e)))
+			}
+			return out
+		case CONDENSE_STR:
+			if 1 < len(enc) {
+				if s, ok := _condenseSymAt(sym, enc[1]); ok {
+					return s
+				}
+			}
+		case CONDENSE_NUM:
+			if 1 < len(enc) {
+				return enc[1]
+			}
+		case CONDENSE_TRUE:
+			return true
+		case CONDENSE_FALSE:
+			return false
+		}
+		return nil
+	}
+
+	return rebuild(idx)
+}
+
+// The keys of node idx, without materialising any of its values.
+func _condenseKeys(cond any, idx int) []string {
+	out := []string{}
+	enc, has := _condenseEnc(cond, idx)
+	if !has {
+		return out
+	}
+	switch _condenseKind(enc) {
+	case CONDENSE_MAP:
+		sym := _condenseTable(cond, S_condsym)
+		for j := 1; j < len(enc); j += 2 {
+			if k, ok := _condenseSymAt(sym, enc[j]); ok {
+				out = append(out, k)
+			}
+		}
+	case CONDENSE_LIST:
+		for j := 1; j < len(enc); j++ {
+			out = append(out, strconv.Itoa(j-1))
+		}
+	}
+	return out
 }
 
 // Internal utilities
@@ -4741,12 +5419,281 @@ func _invalidTypeMsg(path []string, needtype string, vt string, v any, whence ..
 	// Build the main error message
 	message := "Expected " + fieldPart + needtype + ", but found " + typePart + vs
 
-	// Uncomment to help debug validation errors
-	// if len(whence) > 0 {
-	//    message += " [" + whence[0] + "]"
-	// }
-
 	return message + "."
+}
+
+// Names a validate spec may use besides its checkers: transform's that it keeps, and $OPEN.
+var validateNames = []string{
+	"$TOP",
+	"$SPEC",
+	"$BT",
+	"$DS",
+	"$WHEN",
+	"$ANNO",
+	"$REF",
+	"$FORMAT",
+	"$APPLY",
+	"$OPEN",
+}
+
+// Report each checker the spec names that validate lacks, and each misplaced
+// $REST; $EXACT's arguments are literals. Last: spec is a list's last item.
+func _checknames(spec any, store map[string]any, path []string, errs *ListRef[any], last bool) {
+	name := _refname(spec)
+	if "" != name {
+		if _unknownname(name, store) {
+			errs.Append("Unknown validator " + name + " at field " + Pathify(path) + ".")
+		} else if "$REST" == name {
+			errs.Append(_restmsg(path, " must be the last element of an array."))
+		}
+		return
+	}
+
+	head := ""
+	if IsList(spec) {
+		head = _refname(GetProp(spec, 0))
+	}
+	if "$EXACT" == head {
+		return
+	}
+
+	if "$REST" == head {
+		if !last {
+			errs.Append(_restmsg(path, " must be the last element of an array."))
+		} else if 2 != Size(spec) {
+			errs.Append(_restmsg(path, " must have exactly one spec."))
+		}
+		_checknames(GetProp(spec, 1), store, append(append(make([]string, 0, len(path)+1), path...), "1"), errs, false)
+		return
+	}
+
+	restkey := "`$REST`"
+	if IsMap(spec) && NOVAL != _lookup(spec, restkey) && NOVAL != _lookup(spec, "`$CHILD`") {
+		errs.Append(_restmsg(path, " cannot be used with $CHILD."))
+	}
+
+	lastkey := StrKey(Size(spec) - 1)
+	for _, key := range KeysOf(spec) {
+		if IsMap(spec) && restkey != key {
+			_checknames(key, store, path, errs, false)
+		}
+		kpath := append(append(make([]string, 0, len(path)+1), path...), key)
+		_checknames(GetProp(spec, key), store, kpath, errs, IsList(spec) && lastkey == key)
+	}
+}
+
+// The name a whole-string reference gives, when it is a checker name in any
+// case, else "".
+func _refname(val any) string {
+	if s, ok := val.(string); ok {
+		m := reInjectionFull.FindStringSubmatch(s)
+		if nil != m && reCheckerName.MatchString(strings.ToUpper(m[1])) {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// Unknown: undefined and upper case, or a defined name in another case. Nil disables a name.
+func _unknownname(name string, store map[string]any) bool {
+	known := func(n string) bool {
+		return slices.Contains(validateNames, n) || nil != store[n]
+	}
+	upper := strings.ToUpper(name)
+	return !known(name) && (upper == name || known(upper))
+}
+
+// The value stored at key, nil included, or NOVAL when val holds no such
+// key. GetProp reads both as nil.
+func _lookup(val any, key any) any {
+	return _readprop(val, key)
+}
+
+// The data value at a list directive's slot: nil when null, NOVAL when
+// absent. The directive's own Dparent was read with GetProp.
+func _slotval(inj *Injection) any {
+	prior := inj.Prior
+	if nil == prior {
+		return inj.Dparent
+	}
+	return _lookup(prior.Dparent, prior.Key)
+}
+
+// Replace a list directive's list with its slot value. setval deletes on
+// nil, so a null is set directly, and NOVAL deletes.
+func _setslot(inj *Injection, cval any) {
+	if nil == cval {
+		SetProp(GetElem(inj.Nodes.List, -2), GetElem(inj.Path.List, -2), nil)
+	} else {
+		inj.setval(denoval(cval), 2)
+	}
+}
+
+// Directive arguments for a message: stringified, with checker names
+// lower-cased.
+func _valdesc(tvals []any) string {
+	descs := make([]string, len(tvals))
+	for i, tval := range tvals {
+		descs[i] = Stringify(tval)
+	}
+	return reTransformName.ReplaceAllStringFunc(strings.Join(descs, ", "),
+		func(m string) string { return strings.ToLower(m[2 : len(m)-1]) })
+}
+
+// JSON equality: numbers by value, lists in order, maps by key in any order.
+func _deepequal(a any, b any) bool {
+	atype := Typify(a)
+	btype := Typify(b)
+
+	if 0 < (T_number&atype) && 0 < (T_number&btype) {
+		af, aerr := _toFloat64(a)
+		bf, berr := _toFloat64(b)
+		return nil == aerr && nil == berr && af == bf
+	}
+
+	if atype != btype {
+		return false
+	}
+
+	if IsNode(a) || IsNode(b) {
+		if !IsNode(a) || !IsNode(b) {
+			return false
+		}
+
+		akeys := KeysOf(a)
+		bkeys := KeysOf(b)
+		if len(akeys) != len(bkeys) {
+			return false
+		}
+
+		for kI, k := range akeys {
+			if k != bkeys[kI] || !_deepequal(_lookup(a, k), _lookup(b, k)) {
+				return false
+			}
+		}
+
+		return true
+	}
+
+	// A function or instance equals only itself; a value Go cannot compare
+	// equals nothing.
+	switch reflect.ValueOf(a).Kind() {
+	case reflect.Func:
+		return reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
+	case reflect.Invalid, reflect.Bool, reflect.String, reflect.Pointer:
+		return a == b
+	}
+
+	return false
+}
+
+// Every member val has is in out, unchanged. A member only out has is a
+// default the spec supplied, and is ignored.
+func _keeps(val any, out any) bool {
+	if NOVAL == val {
+		return true
+	}
+
+	if !IsNode(val) || IsList(val) != IsList(out) || !IsNode(out) {
+		return _deepequal(val, out)
+	}
+
+	for _, k := range KeysOf(val) {
+		if !_keeps(_lookup(val, k), _lookup(out, k)) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// A spec admits a value when validating the value against it finds no error
+// and gives back the value as it is.
+func _admits(val any, spec any, inj *Injection, store any) bool {
+	terrs := ListRefCreate[any]()
+
+	vstore, _ := Merge([]any{map[string]any{}, store}, 1).(map[string]any)
+	if nil == vstore {
+		vstore = map[string]any{}
+	}
+	vstore[S_DTOP] = val
+
+	// Validate reads its meta from extra.
+	if nil != inj.Meta {
+		vstore["meta"] = inj.Meta
+	}
+
+	out, _ := Validate(val, spec, &Injection{Extra: vstore, Errs: terrs})
+
+	return 0 == len(terrs.List) && _keeps(val, out)
+}
+
+// The bounds of a $NOF count, and the words for it, which are "" when the
+// count is invalid. Without a max, the bound is the number of specs.
+func _nofcount(count any, numtvals int) (int, int, string) {
+	isnat := func(n any) bool {
+		f, err := _toFloat64(n)
+		return 0 < (T_integer&Typify(n)) && nil == err && 0 <= f
+	}
+	nat := func(n any) int {
+		f, _ := _toFloat64(n)
+		return int(f)
+	}
+
+	if isnat(count) {
+		n := nat(count)
+		if 0 == n {
+			return n, n, "none"
+		}
+		return n, n, "exactly " + strconv.Itoa(n)
+	}
+
+	cmin := _lookup(count, "min")
+	cmax := _lookup(count, "max")
+
+	numkeys := 0
+	if NOVAL != cmin {
+		numkeys++
+	}
+	if NOVAL != cmax {
+		numkeys++
+	}
+
+	valid := IsMap(count) &&
+		0 < Size(count) &&
+		Size(count) == numkeys &&
+		(NOVAL == cmin || isnat(cmin)) &&
+		(NOVAL == cmax || isnat(cmax)) &&
+		(NOVAL == cmin || NOVAL == cmax || nat(cmin) <= nat(cmax))
+
+	if !valid {
+		return 0, 0, ""
+	}
+
+	lo := 0
+	if NOVAL != cmin {
+		lo = nat(cmin)
+	}
+
+	hi := numtvals
+	if NOVAL != cmax {
+		hi = nat(cmax)
+	}
+
+	desc := ""
+	if NOVAL == cmax {
+		desc = "at least " + strconv.Itoa(lo)
+	} else if 0 == hi {
+		desc = "none"
+	} else if NOVAL == cmin {
+		desc = "at most " + strconv.Itoa(hi)
+	} else if lo == hi {
+		desc = "exactly " + strconv.Itoa(lo)
+	} else {
+		desc = strconv.Itoa(lo) + " to " + strconv.Itoa(hi)
+	}
+
+	return lo, hi, desc
 }
 
 // StrKey converts different types of keys to string representation.
@@ -4755,7 +5702,6 @@ func _invalidTypeMsg(path []string, needtype string, vt string, v any, whence ..
 // Floats are truncated to integers.
 // Booleans, objects, arrays, null, undefined all return empty string.
 
-// TODO: rename to _strKey
 func StrKey(key any) string {
 	if nil == key {
 		return S_MT
@@ -4784,20 +5730,6 @@ func StrKey(key any) string {
 	default:
 		return S_MT
 	}
-}
-
-func _resolveStrings(input []any) []string {
-	var result []string
-
-	for _, v := range input {
-		if str, ok := v.(string); ok {
-			result = append(result, str)
-		} else {
-			result = append(result, StrKey(v))
-		}
-	}
-
-	return result
 }
 
 // Extract a bare []any from either a []any or a *ListRef[any].
@@ -4904,24 +5836,6 @@ func _toFloat64(val any) (float64, error) {
 	}
 }
 
-// _parseInt is a helper to convert a string to int safely.
-func _parseInt(s string) (int, error) {
-	// We'll do a very simple parse:
-	var x int
-	sign := 1
-	for i, c := range s {
-		if c == '-' && i == 0 {
-			sign = -1
-			continue
-		}
-		if c < '0' || c > '9' {
-			return 0, &ParseIntError{s}
-		}
-		x = 10*x + int(c-'0')
-	}
-	return x * sign, nil
-}
-
 type ParseIntError struct{ input string }
 
 func (e *ParseIntError) Error() string {
@@ -4934,7 +5848,7 @@ func _makeArrayType(values []any, target any) any {
 
 	for i, v := range values {
 		elemVal := reflect.ValueOf(v)
-		if !elemVal.Type().ConvertibleTo(targetElem) {
+		if !elemVal.IsValid() || !elemVal.Type().ConvertibleTo(targetElem) {
 			return values
 		}
 

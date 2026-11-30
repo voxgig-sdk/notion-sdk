@@ -59,7 +59,7 @@ def make_config():
           "now": "`$FUNCTION`",
           "onEntry": "`$FUNCTION`",
         },
-        "strict": False,
+        "strict": True,
         "transport": "none",
       },
             "idempotency": {
@@ -81,7 +81,7 @@ def make_config():
         "optspec": {
           "keygen": "`$FUNCTION`",
         },
-        "strict": False,
+        "strict": True,
         "transport": "none",
       },
             "metrics": {
@@ -90,8 +90,9 @@ def make_config():
         },
         "optspec": {
           "now": "`$FUNCTION`",
+          "sink": "`$FUNCTION`",
         },
-        "strict": False,
+        "strict": True,
         "transport": "none",
       },
             "paging": {
@@ -101,6 +102,7 @@ def make_config():
           "cursorParam": "cursor",
           "firstVar": "first",
           "limitParam": "limit",
+          "next": "auto",
           "pageParam": "page",
           "startPage": 1,
         },
@@ -108,20 +110,20 @@ def make_config():
           "limit": "`$NUMBER`",
           "ops": "`$LIST`",
         },
-        "strict": False,
+        "strict": True,
         "transport": "none",
       },
             "ratelimit": {
         "options": {
           "active": False,
-          "burst": 5,
           "rate": 5,
         },
         "optspec": {
+          "burst": "`$NUMBER`",
           "now": "`$FUNCTION`",
           "sleep": "`$FUNCTION`",
         },
-        "strict": False,
+        "strict": True,
         "transport": "wrap",
       },
             "retry": {
@@ -145,7 +147,26 @@ def make_config():
           "jitter": "`$BOOLEAN`",
           "sleep": "`$FUNCTION`",
         },
-        "strict": False,
+        "strict": True,
+        "transport": "wrap",
+      },
+            "station": {
+        "options": {
+          "active": False,
+          "capture": "meta",
+          "fromEnv": True,
+          "instance": "",
+          "profile": "",
+          "register": True,
+          "secret": "",
+          "url": "",
+        },
+        "optspec": {
+          "as": "`$STRING`",
+          "calleropts": "`$MAP`",
+          "station": "`$ANY`",
+        },
+        "strict": True,
         "transport": "wrap",
       },
             "test": {
@@ -156,7 +177,7 @@ def make_config():
           "entity": "`$MAP`",
           "net": "`$MAP`",
         },
-        "strict": False,
+        "strict": True,
         "transport": "base",
       },
             "timeout": {
@@ -166,9 +187,10 @@ def make_config():
         },
         "optspec": {
           "clearTimer": "`$FUNCTION`",
+          "now": "`$FUNCTION`",
           "setTimer": "`$FUNCTION`",
         },
-        "strict": False,
+        "strict": True,
         "transport": "wrap",
       },
         },
@@ -190,49 +212,56 @@ def make_config():
         "fields": [
           {
             "name": "created_time",
+            "title": "Created Time",
             "type": "`$STRING`",
           },
           {
             "name": "id",
+            "title": "Id",
             "type": "`$STRING`",
           },
           {
             "name": "last_edited_time",
+            "title": "Last Edited Time",
             "type": "`$STRING`",
           },
           {
             "name": "object",
+            "title": "Object",
             "type": "`$STRING`",
           },
           {
             "name": "parent",
+            "title": "Parent",
+            "type": "`$OBJECT`",
             "op": {
               "create": {
                 "req": True,
                 "type": "`$OBJECT`",
               },
             },
-            "type": "`$OBJECT`",
           },
           {
             "name": "properties",
+            "title": "Properties",
+            "type": "`$OBJECT`",
             "op": {
               "create": {
                 "req": True,
                 "type": "`$OBJECT`",
               },
             },
-            "type": "`$OBJECT`",
           },
           {
             "name": "title",
+            "title": "Title",
+            "type": "`$ARRAY`",
             "op": {
               "create": {
                 "req": True,
                 "type": "`$ARRAY`",
               },
             },
-            "type": "`$ARRAY`",
           },
         ],
         "id": {
@@ -246,7 +275,6 @@ def make_config():
             "name": "create",
             "points": [
               {
-                "args": {},
                 "kind": "http",
                 "method": "POST",
                 "orig": "/databases",
@@ -255,14 +283,20 @@ def make_config():
                     "lit": "databases",
                   },
                 ],
-                "select": {},
+                "parts": [
+                  "databases",
+                ],
+                "rename": {},
                 "transform": {
                   "req": "`reqdata`",
                   "res": "`body`",
                 },
-                "parts": [
-                  "databases",
-                ],
+                "args": {},
+                "select": {},
+                "response": {
+                  "kind": "json",
+                  "media": "application/json",
+                },
               },
             ],
           },
@@ -271,17 +305,6 @@ def make_config():
             "name": "load",
             "points": [
               {
-                "args": {
-                  "params": [
-                    {
-                      "kind": "param",
-                      "name": "id",
-                      "orig": "id",
-                      "reqd": True,
-                      "type": "`$STRING`",
-                    },
-                  ],
-                },
                 "kind": "http",
                 "method": "GET",
                 "orig": "/databases/{id}",
@@ -293,19 +316,35 @@ def make_config():
                     "var": "id",
                   },
                 ],
+                "parts": [
+                  "databases",
+                  "{id}",
+                ],
+                "rename": {},
+                "transform": {
+                  "req": "`reqdata`",
+                  "res": "`body`",
+                },
+                "args": {
+                  "params": [
+                    {
+                      "name": "id",
+                      "orig": "id",
+                      "type": "`$STRING`",
+                      "kind": "param",
+                      "reqd": True,
+                    },
+                  ],
+                },
                 "select": {
                   "exist": [
                     "id",
                   ],
                 },
-                "transform": {
-                  "req": "`reqdata`",
-                  "res": "`body`",
+                "response": {
+                  "kind": "json",
+                  "media": "application/json",
                 },
-                "parts": [
-                  "databases",
-                  "{id}",
-                ],
               },
             ],
           },
@@ -314,17 +353,6 @@ def make_config():
             "name": "update",
             "points": [
               {
-                "args": {
-                  "params": [
-                    {
-                      "kind": "param",
-                      "name": "id",
-                      "orig": "id",
-                      "reqd": True,
-                      "type": "`$STRING`",
-                    },
-                  ],
-                },
                 "kind": "http",
                 "method": "PATCH",
                 "orig": "/databases/{id}",
@@ -336,19 +364,35 @@ def make_config():
                     "var": "id",
                   },
                 ],
+                "parts": [
+                  "databases",
+                  "{id}",
+                ],
+                "rename": {},
+                "transform": {
+                  "req": "`reqdata`",
+                  "res": "`body`",
+                },
+                "args": {
+                  "params": [
+                    {
+                      "name": "id",
+                      "orig": "id",
+                      "type": "`$STRING`",
+                      "kind": "param",
+                      "reqd": True,
+                    },
+                  ],
+                },
                 "select": {
                   "exist": [
                     "id",
                   ],
                 },
-                "transform": {
-                  "req": "`reqdata`",
-                  "res": "`body`",
+                "response": {
+                  "kind": "json",
+                  "media": "application/json",
                 },
-                "parts": [
-                  "databases",
-                  "{id}",
-                ],
               },
             ],
           },
@@ -361,43 +405,50 @@ def make_config():
         "fields": [
           {
             "name": "archived",
+            "title": "Archived",
             "type": "`$BOOLEAN`",
           },
           {
             "name": "created_time",
+            "title": "Created Time",
             "type": "`$STRING`",
           },
           {
             "name": "id",
+            "title": "Id",
             "type": "`$STRING`",
           },
           {
             "name": "last_edited_time",
+            "title": "Last Edited Time",
             "type": "`$STRING`",
           },
           {
             "name": "object",
+            "title": "Object",
             "type": "`$STRING`",
           },
           {
             "name": "parent",
+            "title": "Parent",
+            "type": "`$OBJECT`",
             "op": {
               "create": {
                 "req": True,
                 "type": "`$OBJECT`",
               },
             },
-            "type": "`$OBJECT`",
           },
           {
             "name": "properties",
+            "title": "Properties",
+            "type": "`$OBJECT`",
             "op": {
               "create": {
                 "req": True,
                 "type": "`$OBJECT`",
               },
             },
-            "type": "`$OBJECT`",
           },
         ],
         "id": {
@@ -411,7 +462,6 @@ def make_config():
             "name": "create",
             "points": [
               {
-                "args": {},
                 "kind": "http",
                 "method": "POST",
                 "orig": "/pages",
@@ -420,14 +470,20 @@ def make_config():
                     "lit": "pages",
                   },
                 ],
-                "select": {},
+                "parts": [
+                  "pages",
+                ],
+                "rename": {},
                 "transform": {
                   "req": "`reqdata`",
                   "res": "`body`",
                 },
-                "parts": [
-                  "pages",
-                ],
+                "args": {},
+                "select": {},
+                "response": {
+                  "kind": "json",
+                  "media": "application/json",
+                },
               },
             ],
           },
@@ -436,17 +492,6 @@ def make_config():
             "name": "load",
             "points": [
               {
-                "args": {
-                  "params": [
-                    {
-                      "kind": "param",
-                      "name": "id",
-                      "orig": "id",
-                      "reqd": True,
-                      "type": "`$STRING`",
-                    },
-                  ],
-                },
                 "kind": "http",
                 "method": "GET",
                 "orig": "/pages/{id}",
@@ -458,19 +503,35 @@ def make_config():
                     "var": "id",
                   },
                 ],
+                "parts": [
+                  "pages",
+                  "{id}",
+                ],
+                "rename": {},
+                "transform": {
+                  "req": "`reqdata`",
+                  "res": "`body`",
+                },
+                "args": {
+                  "params": [
+                    {
+                      "name": "id",
+                      "orig": "id",
+                      "type": "`$STRING`",
+                      "kind": "param",
+                      "reqd": True,
+                    },
+                  ],
+                },
                 "select": {
                   "exist": [
                     "id",
                   ],
                 },
-                "transform": {
-                  "req": "`reqdata`",
-                  "res": "`body`",
+                "response": {
+                  "kind": "json",
+                  "media": "application/json",
                 },
-                "parts": [
-                  "pages",
-                  "{id}",
-                ],
               },
             ],
           },
@@ -479,17 +540,6 @@ def make_config():
             "name": "update",
             "points": [
               {
-                "args": {
-                  "params": [
-                    {
-                      "kind": "param",
-                      "name": "id",
-                      "orig": "id",
-                      "reqd": True,
-                      "type": "`$STRING`",
-                    },
-                  ],
-                },
                 "kind": "http",
                 "method": "PATCH",
                 "orig": "/pages/{id}",
@@ -501,19 +551,35 @@ def make_config():
                     "var": "id",
                   },
                 ],
+                "parts": [
+                  "pages",
+                  "{id}",
+                ],
+                "rename": {},
+                "transform": {
+                  "req": "`reqdata`",
+                  "res": "`body`",
+                },
+                "args": {
+                  "params": [
+                    {
+                      "name": "id",
+                      "orig": "id",
+                      "type": "`$STRING`",
+                      "kind": "param",
+                      "reqd": True,
+                    },
+                  ],
+                },
                 "select": {
                   "exist": [
                     "id",
                   ],
                 },
-                "transform": {
-                  "req": "`reqdata`",
-                  "res": "`body`",
+                "response": {
+                  "kind": "json",
+                  "media": "application/json",
                 },
-                "parts": [
-                  "pages",
-                  "{id}",
-                ],
               },
             ],
           },

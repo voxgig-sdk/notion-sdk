@@ -1,13 +1,12 @@
 
 // Offline feature-test harness for the generated SDK.
 //
-// Feature behaviour (retry, cache, rbac, telemetry, ...) is unit-tested by
-// driving each feature class through a faithful miniature of the real
-// operation pipeline against a configurable mock transport — the same hook
-// order and short-circuit rules as the generated Entity*Op code, but with
-// no live server and no API-specific fixtures. Feature instances are built
-// via `config.makeFeature`, so only features actually present in this SDK
-// are exercised (see `hasFeature`).
+// Feature behaviour is unit-tested by driving each feature class through a
+// faithful miniature of the real operation pipeline against a configurable
+// mock transport — the same hook order and short-circuit rules as the
+// generated Entity*Op code, but with no live server and no API-specific
+// fixtures. Feature instances are built via `config.makeFeature`, so only
+// features actually present in this SDK are exercised (see `hasFeature`).
 
 const { config, stdutil } = require('../..')
 
@@ -66,7 +65,7 @@ function defaultServer() {
 
 function defaultMethod(op) {
   if ('create' === op) return 'POST'
-  if ('update' === op) return 'PATCH'
+  if ('update' === op || 'patch' === op) return 'PATCH'
   if ('remove' === op) return 'DELETE'
   return 'GET'
 }
@@ -80,6 +79,9 @@ function makeClient(spec) {
 
   const utility = {
     struct,
+    // Features pass every record they emit through the SDK's own clean.
+    clean: stdutil.clean,
+    cleanAdd: stdutil.cleanAdd,
     fetcher: server,
     param: (ctx, name) => {
       const p = (ctx.spec && ctx.spec.params) || {}
@@ -88,10 +90,15 @@ function makeClient(spec) {
     },
   }
 
+  // One clean registry per client, as makeOptions gives a real one, so a value
+  // a feature registers with cleanAdd is masked by every clean after it.
+  const regctx = { utility, options: { feature: { test: { active: true } } }, config: {} }
+  const derived = stdutil.makeOptions(regctx).__derived__
+
   const client = {
     _mode: spec.mode || 'test',
     _features: [],
-    _options: { base, headers: spec.headers || {}, feature: {} },
+    _options: { base, headers: spec.headers || {}, feature: {}, __derived__: derived },
     options() { return this._options },
     utility() { return utility },
   }
@@ -111,6 +118,8 @@ function makeClient(spec) {
       id: 'C' + idseq,
       client,
       utility,
+      options: client._options,
+      cleancfg: regctx.cleancfg,
       out: {},
       ctrl: over.ctrl || {},
       meta: {},
@@ -232,6 +241,9 @@ function makeClient(spec) {
           method: ctx.spec.method,
           headers: ctx.spec.headers,
           body: ctx.spec.body,
+        }
+        if (null != ctx.ctrl.signal) {
+          fetchdef.signal = ctx.ctrl.signal
         }
         response = await utility.fetcher(ctx, fetchdef.url, fetchdef)
       }

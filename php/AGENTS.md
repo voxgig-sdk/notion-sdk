@@ -1,6 +1,6 @@
 # Notion PHP — Agent Guide
 
-The PHP client for the Notion API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
+The PHP client for the Notion Pages and Databases API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
 
 > Paths below (`.sdk/…`) are relative to the **project root** — one level up
 > from this `php/` directory.
@@ -12,6 +12,10 @@ cd ../.sdk
 npm run build        # only if you changed a component
 npm run generate     # refreshes this php/ directory
 ```
+
+Each `npm run generate` rewrites every file it generates, so an edit
+made to generated output is lost, and deletes the files it generated before
+and no longer emits. A target or a phase switched off is left as it was.
 
 Then build and test the generated output:
 
@@ -27,30 +31,34 @@ make test
 
 | Source | Path | Edit when… |
 | --- | --- | --- |
-| Target definition | `.sdk/model/target/php.aon` | deps, module, extension, phases change |
+| Target definition | `.sdk/model/target/php.aontu` | deps, module, extension, phases change |
 | Templates | `.sdk/tm/php/` | the file is the **same for every API** (runtime, transport, base classes) — copied verbatim with placeholder substitution |
 | Components | `.sdk/src/cmp/php/` | the file's shape **depends on the API** (entities, constructor, README, tests) — TypeScript that walks the model |
 
 Decision rule: *same for every API → template; depends on the API →
 component.* After editing a component run `npm run build` before
 `npm run generate`; template-only edits just need `npm run generate`.
+`target add` and `feature add` copy templates and components into
+`.sdk/`, and merge toolchain updates into the copies this project has
+edited.
 
 ## Features in this target
 
-Each feature is a flat file in the `feature/` package. Its hooks and
-default activation come from `.sdk/model/feature/<name>.aon`; customise
-the runtime under `.sdk/tm/php/feature/` and regenerate.
+Each feature's hooks and default activation come from
+`.sdk/model/feature/<name>.aontu`. Its runtime is generated from the template
+listed here: customise that and regenerate.
 
-| Feature | Runtime file | Active hooks |
+| Feature | Template | Active hooks |
 | --- | --- | --- |
-| **debug** — Request/response capture ring buffer for debugging | `feature/DebugFeature.php` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
-| **idempotency** — Idempotency keys for safe retries of mutating operations | `feature/IdempotencyFeature.php` | `PreRequest` |
-| **metrics** — Statistics capture: per-operation counters and latency | `feature/MetricsFeature.php` | `PreDone`, `PrePoint`, `PreUnexpected` |
-| **paging** — Pagination signals for list operations | `feature/PagingFeature.php` | `PreRequest`, `PreResult` |
-| **ratelimit** — Client-side rate limiting via a token bucket | `feature/RatelimitFeature.php` | — |
-| **retry** — Automatic retry of transient failures with exponential backoff | `feature/RetryFeature.php` | — |
-| **test** — In-memory mock transport for testing without a live server | `feature/TestFeature.php` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
-| **timeout** — Per-request timeout with transport abort | `feature/TimeoutFeature.php` | — |
+| **debug** — Debug capture | `.sdk/tm/php/feature/DebugFeature.php` | `PreDone`, `PreRequest`, `PreResponse`, `PreUnexpected` |
+| **idempotency** — Idempotency | `.sdk/tm/php/feature/IdempotencyFeature.php` | `PreRequest` |
+| **metrics** — Metrics | `.sdk/tm/php/feature/MetricsFeature.php` | `PreDone`, `PrePoint`, `PreUnexpected` |
+| **paging** — Paging | `.sdk/tm/php/feature/PagingFeature.php` | `PreRequest`, `PreResult` |
+| **ratelimit** — Rate limiting | `.sdk/tm/php/feature/RatelimitFeature.php` | — |
+| **retry** — Retry | `.sdk/tm/php/feature/RetryFeature.php` | — |
+| **station** — Station control surface binding for outbound integrations | `.sdk/tm/php/feature/StationFeature.php` | `PostConstruct`, `PreDone`, `PrePoint`, `PreUnexpected` |
+| **test** — Test transport | `.sdk/tm/php/feature/TestFeature.php` | `GetData`, `GetMatch`, `PostConstruct`, `PostConstructEntity`, `PrePoint`, `PreRequest`, `PreResponse`, `PreResult`, `PreSpec`, `SetData`, `SetMatch` |
+| **timeout** — Timeout | `.sdk/tm/php/feature/TimeoutFeature.php` | — |
 
 ---
 

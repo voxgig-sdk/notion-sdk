@@ -34,7 +34,7 @@ func MakeConfig() map[string]any {
 					"now": "`$FUNCTION`",
 					"onEntry": "`$FUNCTION`",
 				},
-				"strict": false,
+				"strict": true,
 				"transport": "none",
 			},
 			"idempotency": map[string]any{
@@ -56,7 +56,7 @@ func MakeConfig() map[string]any {
 				"optspec": map[string]any{
 					"keygen": "`$FUNCTION`",
 				},
-				"strict": false,
+				"strict": true,
 				"transport": "none",
 			},
 			"metrics": map[string]any{
@@ -65,8 +65,9 @@ func MakeConfig() map[string]any {
 				},
 				"optspec": map[string]any{
 					"now": "`$FUNCTION`",
+					"sink": "`$FUNCTION`",
 				},
-				"strict": false,
+				"strict": true,
 				"transport": "none",
 			},
 			"paging": map[string]any{
@@ -76,6 +77,7 @@ func MakeConfig() map[string]any {
 					"cursorParam": "cursor",
 					"firstVar": "first",
 					"limitParam": "limit",
+					"next": "auto",
 					"pageParam": "page",
 					"startPage": 1,
 				},
@@ -83,20 +85,20 @@ func MakeConfig() map[string]any {
 					"limit": "`$NUMBER`",
 					"ops": "`$LIST`",
 				},
-				"strict": false,
+				"strict": true,
 				"transport": "none",
 			},
 			"ratelimit": map[string]any{
 				"options": map[string]any{
 					"active": false,
-					"burst": 5,
 					"rate": 5,
 				},
 				"optspec": map[string]any{
+					"burst": "`$NUMBER`",
 					"now": "`$FUNCTION`",
 					"sleep": "`$FUNCTION`",
 				},
-				"strict": false,
+				"strict": true,
 				"transport": "wrap",
 			},
 			"retry": map[string]any{
@@ -120,7 +122,26 @@ func MakeConfig() map[string]any {
 					"jitter": "`$BOOLEAN`",
 					"sleep": "`$FUNCTION`",
 				},
-				"strict": false,
+				"strict": true,
+				"transport": "wrap",
+			},
+			"station": map[string]any{
+				"options": map[string]any{
+					"active": false,
+					"capture": "meta",
+					"fromEnv": true,
+					"instance": "",
+					"profile": "",
+					"register": true,
+					"secret": "",
+					"url": "",
+				},
+				"optspec": map[string]any{
+					"as": "`$STRING`",
+					"calleropts": "`$MAP`",
+					"station": "`$ANY`",
+				},
+				"strict": true,
 				"transport": "wrap",
 			},
 			"test": map[string]any{
@@ -131,7 +152,7 @@ func MakeConfig() map[string]any {
 					"entity": "`$MAP`",
 					"net": "`$MAP`",
 				},
-				"strict": false,
+				"strict": true,
 				"transport": "base",
 			},
 			"timeout": map[string]any{
@@ -141,9 +162,10 @@ func MakeConfig() map[string]any {
 				},
 				"optspec": map[string]any{
 					"clearTimer": "`$FUNCTION`",
+					"now": "`$FUNCTION`",
 					"setTimer": "`$FUNCTION`",
 				},
-				"strict": false,
+				"strict": true,
 				"transport": "wrap",
 			},
 		},
@@ -165,49 +187,56 @@ func MakeConfig() map[string]any {
 				"fields": []any{
 					map[string]any{
 						"name": "created_time",
+						"title": "Created Time",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "id",
+						"title": "Id",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "last_edited_time",
+						"title": "Last Edited Time",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "object",
+						"title": "Object",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "parent",
+						"title": "Parent",
+						"type": "`$OBJECT`",
 						"op": map[string]any{
 							"create": map[string]any{
 								"req": true,
 								"type": "`$OBJECT`",
 							},
 						},
-						"type": "`$OBJECT`",
 					},
 					map[string]any{
 						"name": "properties",
+						"title": "Properties",
+						"type": "`$OBJECT`",
 						"op": map[string]any{
 							"create": map[string]any{
 								"req": true,
 								"type": "`$OBJECT`",
 							},
 						},
-						"type": "`$OBJECT`",
 					},
 					map[string]any{
 						"name": "title",
+						"title": "Title",
+						"type": "`$ARRAY`",
 						"op": map[string]any{
 							"create": map[string]any{
 								"req": true,
 								"type": "`$ARRAY`",
 							},
 						},
-						"type": "`$ARRAY`",
 					},
 				},
 				"id": map[string]any{
@@ -221,7 +250,6 @@ func MakeConfig() map[string]any {
 						"name": "create",
 						"points": []any{
 							map[string]any{
-								"args": map[string]any{},
 								"kind": "http",
 								"method": "POST",
 								"orig": "/databases",
@@ -230,13 +258,19 @@ func MakeConfig() map[string]any {
 										"lit": "databases",
 									},
 								},
-								"select": map[string]any{},
+								"parts": []any{
+									"databases",
+								},
+								"rename": map[string]any{},
 								"transform": map[string]any{
 									"req": "`reqdata`",
 									"res": "`body`",
 								},
-								"parts": []any{
-									"databases",
+								"args": map[string]any{},
+								"select": map[string]any{},
+								"response": map[string]any{
+									"kind": "json",
+									"media": "application/json",
 								},
 							},
 						},
@@ -246,17 +280,6 @@ func MakeConfig() map[string]any {
 						"name": "load",
 						"points": []any{
 							map[string]any{
-								"args": map[string]any{
-									"params": []any{
-										map[string]any{
-											"kind": "param",
-											"name": "id",
-											"orig": "id",
-											"reqd": true,
-											"type": "`$STRING`",
-										},
-									},
-								},
 								"kind": "http",
 								"method": "GET",
 								"orig": "/databases/{id}",
@@ -268,18 +291,34 @@ func MakeConfig() map[string]any {
 										"var": "id",
 									},
 								},
+								"parts": []any{
+									"databases",
+									"{id}",
+								},
+								"rename": map[string]any{},
+								"transform": map[string]any{
+									"req": "`reqdata`",
+									"res": "`body`",
+								},
+								"args": map[string]any{
+									"params": []any{
+										map[string]any{
+											"name": "id",
+											"orig": "id",
+											"type": "`$STRING`",
+											"kind": "param",
+											"reqd": true,
+										},
+									},
+								},
 								"select": map[string]any{
 									"exist": []any{
 										"id",
 									},
 								},
-								"transform": map[string]any{
-									"req": "`reqdata`",
-									"res": "`body`",
-								},
-								"parts": []any{
-									"databases",
-									"{id}",
+								"response": map[string]any{
+									"kind": "json",
+									"media": "application/json",
 								},
 							},
 						},
@@ -289,17 +328,6 @@ func MakeConfig() map[string]any {
 						"name": "update",
 						"points": []any{
 							map[string]any{
-								"args": map[string]any{
-									"params": []any{
-										map[string]any{
-											"kind": "param",
-											"name": "id",
-											"orig": "id",
-											"reqd": true,
-											"type": "`$STRING`",
-										},
-									},
-								},
 								"kind": "http",
 								"method": "PATCH",
 								"orig": "/databases/{id}",
@@ -311,18 +339,34 @@ func MakeConfig() map[string]any {
 										"var": "id",
 									},
 								},
+								"parts": []any{
+									"databases",
+									"{id}",
+								},
+								"rename": map[string]any{},
+								"transform": map[string]any{
+									"req": "`reqdata`",
+									"res": "`body`",
+								},
+								"args": map[string]any{
+									"params": []any{
+										map[string]any{
+											"name": "id",
+											"orig": "id",
+											"type": "`$STRING`",
+											"kind": "param",
+											"reqd": true,
+										},
+									},
+								},
 								"select": map[string]any{
 									"exist": []any{
 										"id",
 									},
 								},
-								"transform": map[string]any{
-									"req": "`reqdata`",
-									"res": "`body`",
-								},
-								"parts": []any{
-									"databases",
-									"{id}",
+								"response": map[string]any{
+									"kind": "json",
+									"media": "application/json",
 								},
 							},
 						},
@@ -336,43 +380,50 @@ func MakeConfig() map[string]any {
 				"fields": []any{
 					map[string]any{
 						"name": "archived",
+						"title": "Archived",
 						"type": "`$BOOLEAN`",
 					},
 					map[string]any{
 						"name": "created_time",
+						"title": "Created Time",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "id",
+						"title": "Id",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "last_edited_time",
+						"title": "Last Edited Time",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "object",
+						"title": "Object",
 						"type": "`$STRING`",
 					},
 					map[string]any{
 						"name": "parent",
+						"title": "Parent",
+						"type": "`$OBJECT`",
 						"op": map[string]any{
 							"create": map[string]any{
 								"req": true,
 								"type": "`$OBJECT`",
 							},
 						},
-						"type": "`$OBJECT`",
 					},
 					map[string]any{
 						"name": "properties",
+						"title": "Properties",
+						"type": "`$OBJECT`",
 						"op": map[string]any{
 							"create": map[string]any{
 								"req": true,
 								"type": "`$OBJECT`",
 							},
 						},
-						"type": "`$OBJECT`",
 					},
 				},
 				"id": map[string]any{
@@ -386,7 +437,6 @@ func MakeConfig() map[string]any {
 						"name": "create",
 						"points": []any{
 							map[string]any{
-								"args": map[string]any{},
 								"kind": "http",
 								"method": "POST",
 								"orig": "/pages",
@@ -395,13 +445,19 @@ func MakeConfig() map[string]any {
 										"lit": "pages",
 									},
 								},
-								"select": map[string]any{},
+								"parts": []any{
+									"pages",
+								},
+								"rename": map[string]any{},
 								"transform": map[string]any{
 									"req": "`reqdata`",
 									"res": "`body`",
 								},
-								"parts": []any{
-									"pages",
+								"args": map[string]any{},
+								"select": map[string]any{},
+								"response": map[string]any{
+									"kind": "json",
+									"media": "application/json",
 								},
 							},
 						},
@@ -411,17 +467,6 @@ func MakeConfig() map[string]any {
 						"name": "load",
 						"points": []any{
 							map[string]any{
-								"args": map[string]any{
-									"params": []any{
-										map[string]any{
-											"kind": "param",
-											"name": "id",
-											"orig": "id",
-											"reqd": true,
-											"type": "`$STRING`",
-										},
-									},
-								},
 								"kind": "http",
 								"method": "GET",
 								"orig": "/pages/{id}",
@@ -433,18 +478,34 @@ func MakeConfig() map[string]any {
 										"var": "id",
 									},
 								},
+								"parts": []any{
+									"pages",
+									"{id}",
+								},
+								"rename": map[string]any{},
+								"transform": map[string]any{
+									"req": "`reqdata`",
+									"res": "`body`",
+								},
+								"args": map[string]any{
+									"params": []any{
+										map[string]any{
+											"name": "id",
+											"orig": "id",
+											"type": "`$STRING`",
+											"kind": "param",
+											"reqd": true,
+										},
+									},
+								},
 								"select": map[string]any{
 									"exist": []any{
 										"id",
 									},
 								},
-								"transform": map[string]any{
-									"req": "`reqdata`",
-									"res": "`body`",
-								},
-								"parts": []any{
-									"pages",
-									"{id}",
+								"response": map[string]any{
+									"kind": "json",
+									"media": "application/json",
 								},
 							},
 						},
@@ -454,17 +515,6 @@ func MakeConfig() map[string]any {
 						"name": "update",
 						"points": []any{
 							map[string]any{
-								"args": map[string]any{
-									"params": []any{
-										map[string]any{
-											"kind": "param",
-											"name": "id",
-											"orig": "id",
-											"reqd": true,
-											"type": "`$STRING`",
-										},
-									},
-								},
 								"kind": "http",
 								"method": "PATCH",
 								"orig": "/pages/{id}",
@@ -476,18 +526,34 @@ func MakeConfig() map[string]any {
 										"var": "id",
 									},
 								},
+								"parts": []any{
+									"pages",
+									"{id}",
+								},
+								"rename": map[string]any{},
+								"transform": map[string]any{
+									"req": "`reqdata`",
+									"res": "`body`",
+								},
+								"args": map[string]any{
+									"params": []any{
+										map[string]any{
+											"name": "id",
+											"orig": "id",
+											"type": "`$STRING`",
+											"kind": "param",
+											"reqd": true,
+										},
+									},
+								},
 								"select": map[string]any{
 									"exist": []any{
 										"id",
 									},
 								},
-								"transform": map[string]any{
-									"req": "`reqdata`",
-									"res": "`body`",
-								},
-								"parts": []any{
-									"pages",
-									"{id}",
+								"response": map[string]any{
+									"kind": "json",
+									"media": "application/json",
 								},
 							},
 						},
@@ -555,6 +621,10 @@ func makeFeature(name string) Feature {
 	case "retry":
 		if NewRetryFeatureFunc != nil {
 			return NewRetryFeatureFunc()
+		}
+	case "station":
+		if NewStationFeatureFunc != nil {
+			return NewStationFeatureFunc()
 		}
 	case "test":
 		if NewTestFeatureFunc != nil {

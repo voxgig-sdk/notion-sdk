@@ -1,5 +1,5 @@
 
-import { cmp, each, Content, isAuthActive, entityIdField, entityPrimaryOp, goModule } from '@voxgig/sdkgen'
+import { cmp, each, Content, isAuthActive, entityIdField, entityPrimaryOp, goModule, listMatchArg, matchExampleItems, litPair, litFor, fact, clientOptions, entityOps, entityPath, introOps } from '@voxgig/sdkgen'
 
 import {
   KIT,
@@ -20,35 +20,27 @@ const ReadmeModel = cmp(function ReadmeModel(props: any) {
   // entity actually exposes (a read-only entity has just List+Load) — never
   // document an operation no entity has. Model op keys are lowercase; Go
   // method names are capitalised.
-  const opUnion = new Set<string>()
-  entityList.forEach((e: any) => Object.keys(e.op || {})
-    .forEach((o: string) => { if (e.op[o] && e.op[o].active !== false) opUnion.add(o) }))
+  const opUnion = new Set<string>(introOps(model))
   const opRowDefs: Record<string, string> = {
-    load: '| `Load` | `(reqmatch, ctrl map[string]any) (any, error)` | Load a single entity by match criteria. |',
-    list: '| `List` | `(reqmatch, ctrl map[string]any) (any, error)` | List entities matching the criteria. |',
-    create: '| `Create` | `(reqdata, ctrl map[string]any) (any, error)` | Create a new entity. |',
-    update: '| `Update` | `(reqdata, ctrl map[string]any) (any, error)` | Update an existing entity. |',
-    remove: '| `Remove` | `(reqmatch, ctrl map[string]any) (any, error)` | Remove an entity. |',
+    load: '| `Load` | `(reqmatch, ctrl map[string]any) (any, error)` | Load a single entity by match criteria, and return it. |',
+    list: '| `List` | `(reqmatch, ctrl map[string]any) (any, error)` | List entities matching the criteria, one per record. |',
+    create: '| `Create` | `(reqdata, ctrl map[string]any) (any, error)` | Create a new entity, and return it. |',
+    update: '| `Update` | `(reqdata, ctrl map[string]any) (any, error)` | Update an existing entity, and return it. |',
+    patch: '| `Patch` | `(reqdata, ctrl map[string]any) (any, error)` | Change part of an existing entity, and return it. |',
+    remove: '| `Remove` | `(reqmatch, ctrl map[string]any) (any, error)` | Remove an entity, and return it marked as deleted. |',
   }
-  const opRows = ['load', 'list', 'create', 'update', 'remove']
-    .filter((o) => opUnion.has(o)).map((o) => opRowDefs[o]).join('\n')
+  const opRows = ['load', 'list', 'create', 'update', 'patch', 'remove']
+    .filter((o) => opUnion.has(o)).map((o) => opRowDefs[o] + '\n').join('')
 
-  // Model-driven Result-shape rows: only describe the operations that
-  // actually exist. Record-returning ops (Load/Create/Update/Remove) share
-  // one row; List has its own — never name a missing op.
-  const recordOps = ['load', 'create', 'update', 'remove'].filter((o) => opUnion.has(o))
+  const recordOps = ['load', 'create', 'update', 'patch', 'remove'].filter((o) => opUnion.has(o))
     .map((o) => '`' + o.charAt(0).toUpperCase() + o.slice(1) + '`')
   const resultRows: string[] = []
-  if (recordOps.length) resultRows.push('| ' + recordOps.join(' / ') + ' | the entity record (`map[string]any`) |')
-  if (opUnion.has('list')) resultRows.push('| `List` | a `[]any` of entity records |')
+  if (recordOps.length) resultRows.push('| ' + recordOps.join(' / ') + ' | the entity, whose `Data()` reads its record (`map[string]any`) |')
+  if (opUnion.has('list')) resultRows.push('| `List` | a `[]any` of entities, one per record |')
   const resultShapeRows = resultRows.join('\n')
 
-  // Go module path == repo path on GitHub (org from model.origin).
   const gomodule = goModule(model, target.name)
 
-  const apikeyOptionRow = isAuthActive(model)
-    ? '| `"apikey"` | `string` | API key for authentication. |\n'
-    : ''
 
   // Illustrate the Result shape with the first entity that ACTUALLY exposes an
   // op — never fabricate a `Load` on an op-less first entity (e.g. Cloudsmith's
@@ -57,22 +49,22 @@ const ReadmeModel = cmp(function ReadmeModel(props: any) {
   const firstWithOp = entityList.find((e: any) => entityPrimaryOp(e) != null)
   const firstPrimaryOp = firstWithOp ? entityPrimaryOp(firstWithOp) : null
   const firstEntityName = firstWithOp ? ((firstWithOp as any).Name || 'Entity') : 'Entity'
-  // camelCase Go identifier (never snake_case or flattened lowercase,
-  // never a Go keyword).
   const firstEntityVar = goVarName((firstWithOp as any)?.name || 'entity')
-  // Model-driven id key: null when the example entity has no id-like field, so
-  // the Result-shape illustration passes a nil match.
   const firstIdF = firstWithOp ? entityIdField(firstWithOp) : null
   const firstPrimaryMethod = firstPrimaryOp
     ? firstPrimaryOp.charAt(0).toUpperCase() + firstPrimaryOp.slice(1)
     : ''
   const firstIsMatchOp = 'load' === firstPrimaryOp || 'remove' === firstPrimaryOp
+  const firstMatch = firstIsMatchOp
+    ? matchExampleItems(firstWithOp, firstPrimaryOp!, firstIdF)
+      .sort((a: any, b: any) => (a.name === firstIdF ? 0 : 1) - (b.name === firstIdF ? 0 : 1))
+    : []
   const firstOpArg = firstIsMatchOp
-    ? (firstIdF ? `map[string]any{"${firstIdF}": "example_id"}` : 'nil')
-    : 'map[string]any{/* fields */}'
+    ? (0 < firstMatch.length ? `map[string]any{${firstMatch.map((it: any) =>
+      litPair('go', it.name, it.name === firstIdF ? '"example_id"' : litFor('go', it.type))).join(', ')}}` : 'nil')
+    : 'list' === firstPrimaryOp ? listMatchArg('go', firstWithOp)
+      : 'map[string]any{/* fields */}'
 
-  // The Result-shape call illustration, shown only when some entity exposes an
-  // op. A direct()-only SDK (no entity ops) omits it — there is no op to call.
   const resultCallExample = firstPrimaryOp
     ? `Check \`err\` first, then use the value directly (or the typed
 \`...Typed\` variants, which return the entity's model struct and a typed
@@ -80,28 +72,35 @@ slice):
 
     ${firstEntityVar}, err := client.${firstEntityName}(nil).${firstPrimaryMethod}(${firstOpArg}, nil)
     if err != nil { /* handle */ }
-    // ${firstEntityVar} is the returned record
+    // ${'list' === firstPrimaryOp
+    ? `${firstEntityVar} is a []any of entities, one per record`
+    : `${firstEntityVar} is the entity; ${firstEntityVar}.(sdk.Entity).Data() reads its record`}
 
 `
     : ''
 
+  const OPTION_KIND: Record<string, string> = { string: 'string', map: 'map[string]any', list: '[]any' }
+  const optionRows = clientOptions(model)
+    .map((o: any) => '| `"' + o.name + '"` | `' + OPTION_KIND[o.kind] + '` | ' + o.desc + ' |\n').join('')
+  const required = fact(model.main[KIT], 'server').filter((v: any) => v.required)
+    .map((v: any) => '`' + v.name + '`')
+  const refusal = 0 === required.length ? '' : `
+Construction refuses \`options["server"]\` without a value for ${required.join(' or ')}:
+it returns a nil client and an error whose code is \`server_var_required\`
+and whose message names the variable.
+`
+
   Content(`### New${model.const.Name}SDK
 
 \`\`\`go
-func New${model.const.Name}SDK(options map[string]any) *${model.const.Name}SDK
+func New${model.const.Name}SDK(options map[string]any) (*${model.const.Name}SDK, error)
 \`\`\`
 
 Creates a new SDK client.
-
+${refusal}
 | Option | Type | Description |
 | --- | --- | --- |
-${apikeyOptionRow}| \`"base"\` | \`string\` | Base URL of the API server. |
-| \`"prefix"\` | \`string\` | URL path prefix prepended to all requests. |
-| \`"suffix"\` | \`string\` | URL path suffix appended to all requests. |
-| \`"feature"\` | \`map[string]any\` | Feature activation flags. |
-| \`"extend"\` | \`[]any\` | Additional Feature instances to load. |
-| \`"system"\` | \`map[string]any\` | System overrides (e.g. custom \`"fetch"\` function). |
-
+${optionRows}
 ### TestSDK
 
 \`\`\`go
@@ -122,66 +121,63 @@ Creates a test-mode client with mock transport. Both arguments may be \`nil\`.
 
   each(entityList, (ent: any) => {
     const article = /^[aeiou]/i.test(ent.Name) ? 'an' : 'a'
-    Content(`| \`${ent.Name}\` | \`(data map[string]any) ${model.const.Name}Entity\` | Create ${article} ${ent.Name} entity instance. |
+    Content(`| \`${ent.Name}\` | \`(data map[string]any) ${model.const.Name}EntityBase\` | Create ${article} ${ent.Name} entity instance. |
 `)
   })
 
   Content(`
-### Entity interface (${model.const.Name}Entity)
+### Entity interface (${model.const.Name}EntityBase)
 
-All entities implement the \`${model.const.Name}Entity\` interface.
+All entities implement the \`${model.const.Name}EntityBase\` interface.
 
 | Method | Signature | Description |
 | --- | --- | --- |
-${opRows}
-| \`Data\` | \`(args ...any) any\` | Get or set entity data. |
+${opRows}| \`Data\` | \`(args ...any) any\` | Get or set entity data. |
 | \`Match\` | \`(args ...any) any\` | Get or set entity match criteria. |
 | \`Make\` | \`() Entity\` | Create a new instance with the same options. |
 | \`GetName\` | \`() string\` | Return the entity name. |
 
 ### Result shape
 
-Entity operations return \`(value, error)\`. The \`value\` is the
-operation's data **directly** — there is no wrapper:
+Entity operations return \`(value, error)\`. The \`value\` is the entity
+itself — there is no wrapper${'' === resultShapeRows ? '.' : `:
 
 | Operation | \`value\` |
 | --- | --- |
-${resultShapeRows}
+${resultShapeRows}`}
 
 ${resultCallExample}Only \`Direct()\` returns a response envelope — a \`map[string]any\` with
 \`"ok"\`, \`"status"\`, \`"headers"\`, and \`"data"\` keys.
 
 `)
 
-  // Entities summary
-  Content(`### Entities
+  if (0 < entityList.length) {
+    Content(`### Entities
 
 `)
+  }
   each(entityList, (ent: any) => {
-    const fields = ent.fields || []
-    const opnames = Object.keys(ent.op || {})
-    const ops = ent.op || {}
-    const points = each(ops).map((op: any) =>
-      op.points ? each(op.points) : []
-    ).flat()
-    const path = points.length > 0 ? (points[0] as any).orig || '' : ''
+    const fields = Object.values(ent.fields || {})
+    const opnames = entityOps(ent)
+    const path = entityPath(ent)
 
     Content(`#### ${ent.Name}
 
-| Field | Description |
+${0 === fields.length ? '' : `| Field | Description |
 | --- | --- |
-`)
+`}`)
     each(fields, (field: any) => {
-      Content(`| \`"${field.name}"\` | ${field.short || ''} |
+      Content(`| \`"${field.n}"\` | ${fact(model.main[KIT], 'field')[ent.name]?.[field.n]?.desc.cell ?? ''} |
 `)
     })
 
+    // Go spells each operation's method capitalised.
     Content(`
-Operations: ${opnames.map((n: string) => n.charAt(0).toUpperCase() + n.slice(1)).join(', ')}.
+${0 === opnames.length ? '' : `Operations: ${opnames.map((n: string) => n.charAt(0).toUpperCase() + n.slice(1)).join(', ')}.
 
-API path: \`${path}\`
+`}${'' === path ? '' : `API path: \`${path}\`
 
-`)
+`}`)
   })
 
 })

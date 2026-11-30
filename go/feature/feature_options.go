@@ -1,16 +1,17 @@
 package feature
 
 import (
+	"context"
+	"encoding/json"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Shared option readers for the feature implementations. Feature options
-// arrive as map[string]any (from SDK options or test harnesses), so numeric
-// values may be int, int64 or float64 and callbacks arrive as typed Go
-// funcs. These helpers normalise access and supply defaults, mirroring the
-// `null == opts.x ? def : opts.x` pattern of the ts features.
+// Shared option readers for the feature implementations. Options arrive as
+// map[string]any, so a numeric value may be any numeric type; `json.Number` is
+// what encoding/json produces under UseNumber().
 
 func foptBool(options map[string]any, key string, def bool) bool {
 	if options == nil {
@@ -22,19 +23,113 @@ func foptBool(options map[string]any, key string, def bool) bool {
 	return def
 }
 
+// Integers do not route through float64, which cannot hold large ones exactly.
+func fnumInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int8:
+		return int(n), true
+	case int16:
+		return int(n), true
+	case int32:
+		return int(n), true
+	case int64:
+		return int(n), true
+	case uint:
+		return int(n), true
+	case uint8:
+		return int(n), true
+	case uint16:
+		return int(n), true
+	case uint32:
+		return int(n), true
+	case uint64:
+		return int(n), true
+	case float32:
+		return int(n), true
+	case float64:
+		return int(n), true
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return int(i), true
+		}
+		if f, err := n.Float64(); err == nil {
+			return int(f), true
+		}
+	}
+	return rnumInt(v)
+}
+
+// A DEFINED numeric type (`type Retries int`) matches no type-switch arm, yet
+// the option validator classifies it by reflect.Kind and passes it through.
+// Reader and validator must agree on what counts as a number.
+func rnumInt(v any) (int, bool) {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return int(rv.Int()), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return int(rv.Uint()), true
+	case reflect.Float32, reflect.Float64:
+		return int(rv.Float()), true
+	}
+	return 0, false
+}
+
+func fnumFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case int8:
+		return float64(n), true
+	case int16:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case uint:
+		return float64(n), true
+	case uint8:
+		return float64(n), true
+	case uint16:
+		return float64(n), true
+	case uint32:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case float32:
+		return float64(n), true
+	case float64:
+		return n, true
+	case json.Number:
+		if f, err := n.Float64(); err == nil {
+			return f, true
+		}
+	}
+	return rnumFloat(v)
+}
+
+func rnumFloat(v any) (float64, bool) {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return float64(rv.Int()), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return float64(rv.Uint()), true
+	case reflect.Float32, reflect.Float64:
+		return rv.Float(), true
+	}
+	return 0, false
+}
+
 func foptInt(options map[string]any, key string, def int) int {
 	if options == nil {
 		return def
 	}
-	switch n := options[key].(type) {
-	case int:
+	if n, ok := fnumInt(options[key]); ok {
 		return n
-	case int64:
-		return int(n)
-	case float64:
-		return int(n)
-	case float32:
-		return int(n)
 	}
 	return def
 }
@@ -43,15 +138,8 @@ func foptNum(options map[string]any, key string, def float64) float64 {
 	if options == nil {
 		return def
 	}
-	switch n := options[key].(type) {
-	case int:
-		return float64(n)
-	case int64:
-		return float64(n)
-	case float64:
+	if n, ok := fnumFloat(options[key]); ok {
 		return n
-	case float32:
-		return float64(n)
 	}
 	return def
 }
@@ -116,6 +204,44 @@ func foptSleep(options map[string]any) func(ms int) {
 			time.Sleep(time.Duration(ms) * time.Millisecond)
 		}
 	}
+}
+
+// fsignal is the caller's cancellation, carried to the transport as
+// fetchdef["signal"].
+func fsignal(fetchdef map[string]any) context.Context {
+	if signal, ok := fetchdef["signal"].(context.Context); ok {
+		return signal
+	}
+	return nil
+}
+
+// fwait sleeps as foptSleep does, ending at once with the signal's error when
+// it is cancelled; an injected sleep is checked before and after.
+func fwait(options map[string]any, signal context.Context, ms int) error {
+	if signal != nil && signal.Err() != nil {
+		return signal.Err()
+	}
+	if ms <= 0 {
+		return nil
+	}
+	if fn, ok := options["sleep"].(func(int)); ok || signal == nil {
+		if ok {
+			fn(ms)
+		} else {
+			time.Sleep(time.Duration(ms) * time.Millisecond)
+		}
+	} else {
+		timer := time.NewTimer(time.Duration(ms) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-signal.Done():
+		}
+	}
+	if signal != nil {
+		return signal.Err()
+	}
+	return nil
 }
 
 // foptNow returns the injectable clock (option "now": func() int64, ms),

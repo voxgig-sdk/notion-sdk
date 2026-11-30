@@ -30,7 +30,7 @@ local function make_config()
           ["now"] = "`$FUNCTION`",
           ["onEntry"] = "`$FUNCTION`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
         ["transport"] = "none",
       },
       ["idempotency"] = {
@@ -52,7 +52,7 @@ local function make_config()
         ["optspec"] = {
           ["keygen"] = "`$FUNCTION`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
         ["transport"] = "none",
       },
       ["metrics"] = {
@@ -61,8 +61,9 @@ local function make_config()
         },
         ["optspec"] = {
           ["now"] = "`$FUNCTION`",
+          ["sink"] = "`$FUNCTION`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
         ["transport"] = "none",
       },
       ["paging"] = {
@@ -72,6 +73,7 @@ local function make_config()
           ["cursorParam"] = "cursor",
           ["firstVar"] = "first",
           ["limitParam"] = "limit",
+          ["next"] = "auto",
           ["pageParam"] = "page",
           ["startPage"] = 1,
         },
@@ -79,20 +81,20 @@ local function make_config()
           ["limit"] = "`$NUMBER`",
           ["ops"] = "`$LIST`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
         ["transport"] = "none",
       },
       ["ratelimit"] = {
         ["options"] = {
           ["active"] = false,
-          ["burst"] = 5,
           ["rate"] = 5,
         },
         ["optspec"] = {
+          ["burst"] = "`$NUMBER`",
           ["now"] = "`$FUNCTION`",
           ["sleep"] = "`$FUNCTION`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
         ["transport"] = "wrap",
       },
       ["retry"] = {
@@ -116,7 +118,26 @@ local function make_config()
           ["jitter"] = "`$BOOLEAN`",
           ["sleep"] = "`$FUNCTION`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
+        ["transport"] = "wrap",
+      },
+      ["station"] = {
+        ["options"] = {
+          ["active"] = false,
+          ["capture"] = "meta",
+          ["fromEnv"] = true,
+          ["instance"] = "",
+          ["profile"] = "",
+          ["register"] = true,
+          ["secret"] = "",
+          ["url"] = "",
+        },
+        ["optspec"] = {
+          ["as"] = "`$STRING`",
+          ["calleropts"] = "`$MAP`",
+          ["station"] = "`$ANY`",
+        },
+        ["strict"] = true,
         ["transport"] = "wrap",
       },
       ["test"] = {
@@ -127,7 +148,7 @@ local function make_config()
           ["entity"] = "`$MAP`",
           ["net"] = "`$MAP`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
         ["transport"] = "base",
       },
       ["timeout"] = {
@@ -137,9 +158,10 @@ local function make_config()
         },
         ["optspec"] = {
           ["clearTimer"] = "`$FUNCTION`",
+          ["now"] = "`$FUNCTION`",
           ["setTimer"] = "`$FUNCTION`",
         },
-        ["strict"] = false,
+        ["strict"] = true,
         ["transport"] = "wrap",
       },
     },
@@ -161,49 +183,56 @@ local function make_config()
         ["fields"] = {
           {
             ["name"] = "created_time",
+            ["title"] = "Created Time",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "id",
+            ["title"] = "Id",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "last_edited_time",
+            ["title"] = "Last Edited Time",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "object",
+            ["title"] = "Object",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "parent",
+            ["title"] = "Parent",
+            ["type"] = "`$OBJECT`",
             ["op"] = {
               ["create"] = {
                 ["req"] = true,
                 ["type"] = "`$OBJECT`",
               },
             },
-            ["type"] = "`$OBJECT`",
           },
           {
             ["name"] = "properties",
+            ["title"] = "Properties",
+            ["type"] = "`$OBJECT`",
             ["op"] = {
               ["create"] = {
                 ["req"] = true,
                 ["type"] = "`$OBJECT`",
               },
             },
-            ["type"] = "`$OBJECT`",
           },
           {
             ["name"] = "title",
+            ["title"] = "Title",
+            ["type"] = "`$ARRAY`",
             ["op"] = {
               ["create"] = {
                 ["req"] = true,
                 ["type"] = "`$ARRAY`",
               },
             },
-            ["type"] = "`$ARRAY`",
           },
         },
         ["id"] = {
@@ -217,7 +246,6 @@ local function make_config()
             ["name"] = "create",
             ["points"] = {
               {
-                ["args"] = {},
                 ["kind"] = "http",
                 ["method"] = "POST",
                 ["orig"] = "/databases",
@@ -226,13 +254,19 @@ local function make_config()
                     ["lit"] = "databases",
                   },
                 },
-                ["select"] = {},
+                ["parts"] = {
+                  "databases",
+                },
+                ["rename"] = {},
                 ["transform"] = {
                   ["req"] = "`reqdata`",
                   ["res"] = "`body`",
                 },
-                ["parts"] = {
-                  "databases",
+                ["args"] = {},
+                ["select"] = {},
+                ["response"] = {
+                  ["kind"] = "json",
+                  ["media"] = "application/json",
                 },
               },
             },
@@ -242,17 +276,6 @@ local function make_config()
             ["name"] = "load",
             ["points"] = {
               {
-                ["args"] = {
-                  ["params"] = {
-                    {
-                      ["kind"] = "param",
-                      ["name"] = "id",
-                      ["orig"] = "id",
-                      ["reqd"] = true,
-                      ["type"] = "`$STRING`",
-                    },
-                  },
-                },
                 ["kind"] = "http",
                 ["method"] = "GET",
                 ["orig"] = "/databases/{id}",
@@ -264,18 +287,34 @@ local function make_config()
                     ["var"] = "id",
                   },
                 },
+                ["parts"] = {
+                  "databases",
+                  "{id}",
+                },
+                ["rename"] = {},
+                ["transform"] = {
+                  ["req"] = "`reqdata`",
+                  ["res"] = "`body`",
+                },
+                ["args"] = {
+                  ["params"] = {
+                    {
+                      ["name"] = "id",
+                      ["orig"] = "id",
+                      ["type"] = "`$STRING`",
+                      ["kind"] = "param",
+                      ["reqd"] = true,
+                    },
+                  },
+                },
                 ["select"] = {
                   ["exist"] = {
                     "id",
                   },
                 },
-                ["transform"] = {
-                  ["req"] = "`reqdata`",
-                  ["res"] = "`body`",
-                },
-                ["parts"] = {
-                  "databases",
-                  "{id}",
+                ["response"] = {
+                  ["kind"] = "json",
+                  ["media"] = "application/json",
                 },
               },
             },
@@ -285,17 +324,6 @@ local function make_config()
             ["name"] = "update",
             ["points"] = {
               {
-                ["args"] = {
-                  ["params"] = {
-                    {
-                      ["kind"] = "param",
-                      ["name"] = "id",
-                      ["orig"] = "id",
-                      ["reqd"] = true,
-                      ["type"] = "`$STRING`",
-                    },
-                  },
-                },
                 ["kind"] = "http",
                 ["method"] = "PATCH",
                 ["orig"] = "/databases/{id}",
@@ -307,68 +335,91 @@ local function make_config()
                     ["var"] = "id",
                   },
                 },
+                ["parts"] = {
+                  "databases",
+                  "{id}",
+                },
+                ["rename"] = {},
+                ["transform"] = {
+                  ["req"] = "`reqdata`",
+                  ["res"] = "`body`",
+                },
+                ["args"] = {
+                  ["params"] = {
+                    {
+                      ["name"] = "id",
+                      ["orig"] = "id",
+                      ["type"] = "`$STRING`",
+                      ["kind"] = "param",
+                      ["reqd"] = true,
+                    },
+                  },
+                },
                 ["select"] = {
                   ["exist"] = {
                     "id",
                   },
                 },
-                ["transform"] = {
-                  ["req"] = "`reqdata`",
-                  ["res"] = "`body`",
-                },
-                ["parts"] = {
-                  "databases",
-                  "{id}",
+                ["response"] = {
+                  ["kind"] = "json",
+                  ["media"] = "application/json",
                 },
               },
             },
           },
         },
         ["relations"] = {
-          ["ancestors"] = {},
+          ["ancestors"] = setmetatable({}, { __jsontype = "array" }),
         },
       },
       ["page"] = {
         ["fields"] = {
           {
             ["name"] = "archived",
+            ["title"] = "Archived",
             ["type"] = "`$BOOLEAN`",
           },
           {
             ["name"] = "created_time",
+            ["title"] = "Created Time",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "id",
+            ["title"] = "Id",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "last_edited_time",
+            ["title"] = "Last Edited Time",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "object",
+            ["title"] = "Object",
             ["type"] = "`$STRING`",
           },
           {
             ["name"] = "parent",
+            ["title"] = "Parent",
+            ["type"] = "`$OBJECT`",
             ["op"] = {
               ["create"] = {
                 ["req"] = true,
                 ["type"] = "`$OBJECT`",
               },
             },
-            ["type"] = "`$OBJECT`",
           },
           {
             ["name"] = "properties",
+            ["title"] = "Properties",
+            ["type"] = "`$OBJECT`",
             ["op"] = {
               ["create"] = {
                 ["req"] = true,
                 ["type"] = "`$OBJECT`",
               },
             },
-            ["type"] = "`$OBJECT`",
           },
         },
         ["id"] = {
@@ -382,7 +433,6 @@ local function make_config()
             ["name"] = "create",
             ["points"] = {
               {
-                ["args"] = {},
                 ["kind"] = "http",
                 ["method"] = "POST",
                 ["orig"] = "/pages",
@@ -391,13 +441,19 @@ local function make_config()
                     ["lit"] = "pages",
                   },
                 },
-                ["select"] = {},
+                ["parts"] = {
+                  "pages",
+                },
+                ["rename"] = {},
                 ["transform"] = {
                   ["req"] = "`reqdata`",
                   ["res"] = "`body`",
                 },
-                ["parts"] = {
-                  "pages",
+                ["args"] = {},
+                ["select"] = {},
+                ["response"] = {
+                  ["kind"] = "json",
+                  ["media"] = "application/json",
                 },
               },
             },
@@ -407,17 +463,6 @@ local function make_config()
             ["name"] = "load",
             ["points"] = {
               {
-                ["args"] = {
-                  ["params"] = {
-                    {
-                      ["kind"] = "param",
-                      ["name"] = "id",
-                      ["orig"] = "id",
-                      ["reqd"] = true,
-                      ["type"] = "`$STRING`",
-                    },
-                  },
-                },
                 ["kind"] = "http",
                 ["method"] = "GET",
                 ["orig"] = "/pages/{id}",
@@ -429,18 +474,34 @@ local function make_config()
                     ["var"] = "id",
                   },
                 },
+                ["parts"] = {
+                  "pages",
+                  "{id}",
+                },
+                ["rename"] = {},
+                ["transform"] = {
+                  ["req"] = "`reqdata`",
+                  ["res"] = "`body`",
+                },
+                ["args"] = {
+                  ["params"] = {
+                    {
+                      ["name"] = "id",
+                      ["orig"] = "id",
+                      ["type"] = "`$STRING`",
+                      ["kind"] = "param",
+                      ["reqd"] = true,
+                    },
+                  },
+                },
                 ["select"] = {
                   ["exist"] = {
                     "id",
                   },
                 },
-                ["transform"] = {
-                  ["req"] = "`reqdata`",
-                  ["res"] = "`body`",
-                },
-                ["parts"] = {
-                  "pages",
-                  "{id}",
+                ["response"] = {
+                  ["kind"] = "json",
+                  ["media"] = "application/json",
                 },
               },
             },
@@ -450,17 +511,6 @@ local function make_config()
             ["name"] = "update",
             ["points"] = {
               {
-                ["args"] = {
-                  ["params"] = {
-                    {
-                      ["kind"] = "param",
-                      ["name"] = "id",
-                      ["orig"] = "id",
-                      ["reqd"] = true,
-                      ["type"] = "`$STRING`",
-                    },
-                  },
-                },
                 ["kind"] = "http",
                 ["method"] = "PATCH",
                 ["orig"] = "/pages/{id}",
@@ -472,25 +522,41 @@ local function make_config()
                     ["var"] = "id",
                   },
                 },
+                ["parts"] = {
+                  "pages",
+                  "{id}",
+                },
+                ["rename"] = {},
+                ["transform"] = {
+                  ["req"] = "`reqdata`",
+                  ["res"] = "`body`",
+                },
+                ["args"] = {
+                  ["params"] = {
+                    {
+                      ["name"] = "id",
+                      ["orig"] = "id",
+                      ["type"] = "`$STRING`",
+                      ["kind"] = "param",
+                      ["reqd"] = true,
+                    },
+                  },
+                },
                 ["select"] = {
                   ["exist"] = {
                     "id",
                   },
                 },
-                ["transform"] = {
-                  ["req"] = "`reqdata`",
-                  ["res"] = "`body`",
-                },
-                ["parts"] = {
-                  "pages",
-                  "{id}",
+                ["response"] = {
+                  ["kind"] = "json",
+                  ["media"] = "application/json",
                 },
               },
             },
           },
         },
         ["relations"] = {
-          ["ancestors"] = {},
+          ["ancestors"] = setmetatable({}, { __jsontype = "array" }),
         },
       },
     },

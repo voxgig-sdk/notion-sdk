@@ -1,6 +1,6 @@
 # Notion JavaScript — Agent Guide
 
-The JavaScript client for the Notion API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
+The JavaScript client for the Notion Pages and Databases API. This directory is **generated** — do not edit it by hand; change the model/template/component in `.sdk/` and regenerate. See the [project guide](../AGENTS.md) for the full workflow and the aontu model language.
 
 > Paths below (`.sdk/…`) are relative to the **project root** — one level up
 > from this `js/` directory.
@@ -12,6 +12,10 @@ cd ../.sdk
 npm run build        # only if you changed a component
 npm run generate     # refreshes this js/ directory
 ```
+
+Each `npm run generate` rewrites every file it generates, so an edit
+made to generated output is lost, and deletes the files it generated before
+and no longer emits. A target or a phase switched off is left as it was.
 
 Then build and test the generated output:
 
@@ -27,24 +31,28 @@ make test
 
 | Source | Path | Edit when… |
 | --- | --- | --- |
-| Target definition | `.sdk/model/target/js.aon` | deps, module, extension, phases change |
+| Target definition | `.sdk/model/target/js.aontu` | deps, module, extension, phases change |
 | Templates | `.sdk/tm/js/` | the file is the **same for every API** (runtime, transport, base classes) — copied verbatim with placeholder substitution |
 | Components | `.sdk/src/cmp/js/` | the file's shape **depends on the API** (entities, constructor, README, tests) — TypeScript that walks the model |
 
 Decision rule: *same for every API → template; depends on the API →
 component.* After editing a component run `npm run build` before
 `npm run generate`; template-only edits just need `npm run generate`.
+`target add` and `feature add` copy templates and components into
+`.sdk/`, and merge toolchain updates into the copies this project has
+edited.
 
 ## Features in this target
 
-- [`debug`](./src/feature/debug/AGENTS.md) — Request/response capture ring buffer for debugging
-- [`idempotency`](./src/feature/idempotency/AGENTS.md) — Idempotency keys for safe retries of mutating operations
-- [`metrics`](./src/feature/metrics/AGENTS.md) — Statistics capture: per-operation counters and latency
-- [`paging`](./src/feature/paging/AGENTS.md) — Pagination signals for list operations
-- [`ratelimit`](./src/feature/ratelimit/AGENTS.md) — Client-side rate limiting via a token bucket
-- [`retry`](./src/feature/retry/AGENTS.md) — Automatic retry of transient failures with exponential backoff
-- [`test`](./src/feature/test/AGENTS.md) — In-memory mock transport for testing without a live server
-- [`timeout`](./src/feature/timeout/AGENTS.md) — Per-request timeout with transport abort
+- [`debug`](./src/feature/debug/AGENTS.md) — Debug capture
+- [`idempotency`](./src/feature/idempotency/AGENTS.md) — Idempotency
+- [`metrics`](./src/feature/metrics/AGENTS.md) — Metrics
+- [`paging`](./src/feature/paging/AGENTS.md) — Paging
+- [`ratelimit`](./src/feature/ratelimit/AGENTS.md) — Rate limiting
+- [`retry`](./src/feature/retry/AGENTS.md) — Retry
+- [`station`](./src/feature/station/AGENTS.md) — Station control surface binding for outbound integrations
+- [`test`](./src/feature/test/AGENTS.md) — Test transport
+- [`timeout`](./src/feature/timeout/AGENTS.md) — Timeout
 
 Each feature's runtime and its own guide live in `src/feature/<name>/`.
 
